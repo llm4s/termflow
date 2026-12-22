@@ -300,6 +300,8 @@ When an exception caused the error (thrown by `update` or `view`, a failed
 async task, or the `cause` of an `Unexpected` you raise), its stack trace is
 appended to the log file: `~/.termflow/termflow.log`, or the path in
 `TERMFLOW_LOG_PATH`. A `view` that keeps failing the same way is logged once.
+At start-up, a log file above 5 MB is moved to `<name>.1`, replacing the
+earlier one.
 
 For tests, `TuiTestDriver.observedErrors: List[TermFlowError]` records
 every error raised through this path without a real terminal.

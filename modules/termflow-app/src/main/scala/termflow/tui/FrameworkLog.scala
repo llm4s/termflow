@@ -27,5 +27,9 @@ final private[tui] class FrameworkLog private (logPath: LogPath):
     }
 
 private[tui] object FrameworkLog:
+  private val MaxBytes = 5L * 1024 * 1024
+
+  /** The log at the configured path. A file above 5 MB is moved to `<name>.1` first; if that fails it just grows. */
   def apply(config: LoggingConfig): FrameworkLog =
+    config.path.rotateAbove(MaxBytes): Unit
     new FrameworkLog(config.path)

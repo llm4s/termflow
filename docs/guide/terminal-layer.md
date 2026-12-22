@@ -138,6 +138,46 @@ For the standard click-and-drag flow, see the `screen` layer's
 `HitTest` cache and `Layout.Zone` — together they map a coordinate to
 a logical zone id without you re-deriving rectangles.
 
+### Selecting text with the mouse
+
+While an app receives mouse events, the terminal does not use a plain drag to
+select text. Users can still select by holding a key while they drag:
+
+| Terminal | Key |
+|---|---|
+| Most, such as Ghostty, kitty, xterm and Windows Terminal | Shift |
+| iTerm2 | Option |
+| macOS Terminal | Fn |
+
+### Turning the mouse off
+
+If your app does not use the mouse, turn it off so that a plain drag selects
+text. In the app's `application.conf`:
+
+```hocon
+termflow {
+  mouse {
+    enabled = false
+  }
+}
+```
+
+Or in code:
+
+```scala
+val config = TermFlowConfig.load().get.copy(mouse = MouseConfig(enabled = false))
+TuiRuntime.run(App, SimpleANSIRenderer(), new JLineTerminalBackend(), config)
+```
+
+A user can choose for themselves with the `TERMFLOW_MOUSE` environment variable.
+It overrides `application.conf`, but not a value set in code. `0`, `false` or an
+empty value turns the mouse off; anything else turns it on, if the terminal
+supports it.
+
+With the mouse off, no `InputKey.Mouse` events arrive, so give clicks, drags and
+wheel scrolling a keyboard equivalent. Many terminals then send the wheel as
+Up and Down keys. `ctx.config.mouse.enabled` tells the app which setting applies.
+
 > File: `modules/termflow-terminal/src/main/scala/termflow/tui/Mouse.scala`.
 
 ## WCWidth — column-width arithmetic

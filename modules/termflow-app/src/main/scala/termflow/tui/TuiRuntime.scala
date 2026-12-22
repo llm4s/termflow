@@ -208,11 +208,11 @@ object TuiRuntime:
     val renderMetrics    = new RenderMetrics(config.metrics, frameworkLog)
 
     val pasteCapable = terminalBackend.capabilities.bracketedPaste
-    val mouseCapable = terminalBackend.capabilities.mouse
+    val mouseEnabled = config.mouse.enabled && terminalBackend.capabilities.mouse
 
     def restoreTerminalState(): Unit =
       if restored.compareAndSet(false, true) then
-        if mouseCapable then terminalBackend.write(ANSI.disableMouse)
+        if mouseEnabled then terminalBackend.write(ANSI.disableMouse)
         if pasteCapable then terminalBackend.write(ANSI.disableBracketedPaste)
         terminalBackend.write(ANSI.enableAutoWrap) // the renderer turns it off for some rows
         terminalBackend.write(ANSI.showCursor)
@@ -231,7 +231,7 @@ object TuiRuntime:
     terminalBackend.write(ANSI.clearScreen)
     terminalBackend.write(ANSI.showCursor)
     if pasteCapable then terminalBackend.write(ANSI.enableBracketedPaste)
-    if mouseCapable then terminalBackend.write(ANSI.enableMouse)
+    if mouseEnabled then terminalBackend.write(ANSI.enableMouse)
     terminalBackend.flush()
     Runtime.getRuntime.addShutdownHook(shutdownHook)
 

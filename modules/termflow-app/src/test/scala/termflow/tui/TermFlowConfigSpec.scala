@@ -112,3 +112,20 @@ class TermFlowConfigSpec extends AnyFunSuite:
 
     assert(loaded.isSuccess)
     assert(loaded.get.accessibility.reducedMotion)
+
+  test("the mouse is on by default, and config and then env-override decide"):
+    def enabled(mouse: String): Boolean =
+      TermFlowConfigLoader
+        .loadFrom(
+          ConfigSource
+            .string(s"""termflow { logging { path = "/tmp/t.log" }, metrics { enabled = false }, $mouse }""")
+            .at("termflow")
+        )
+        .get
+        .mouse
+        .enabled
+
+    assert(enabled(""))
+    assert(!enabled("mouse { enabled = false }"))
+    assert(!enabled("""mouse { enabled = true, env-override = "0" }"""))
+    assert(enabled("""mouse { enabled = false, env-override = "1" }"""))

@@ -43,6 +43,12 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     assert(rowText.length == 20)
     assert(rowText.endsWith("…"))
 
+  test("the error banner drops control characters from the message"):
+    val err     = TermFlowError.Unexpected("a\u001b]0;t\u0007\r\n\t\u0000\u007f\u009bb", None)
+    val overlay = SimpleANSIRenderer.overlayErrorBanner(buildFrame(), err)
+    assert(SimpleANSIRenderer.formatErrorBanner(err) == "Error: a]0;tb")
+    assert(overlay.cells(0).map(_.ch).mkString == " Error: a]0;tb".padTo(20, ' '))
+
   test("overlayErrorBanner is a no-op for zero-sized frames"):
     val empty = AnsiRenderer.RenderFrame(width = 0, height = 0, cells = Array.empty, cursor = None)
     val out   = SimpleANSIRenderer.overlayErrorBanner(empty, TermFlowError.Validation("x"))

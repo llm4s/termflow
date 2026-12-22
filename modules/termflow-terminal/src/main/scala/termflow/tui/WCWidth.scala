@@ -62,6 +62,15 @@ object WCWidth:
     total
 
   /**
+   * `s` without its C0, DEL and C1 control characters, which a terminal would
+   * act on instead of printing. Returns `s` itself when there are none.
+   */
+  private[tui] def stripControls(s: String): String =
+    var i = 0
+    while i < s.length && !Character.isISOControl(s.charAt(i)) do i += 1
+    if i == s.length then s else s.filterNot(Character.isISOControl(_))
+
+  /**
    * Longest prefix of `s` whose display width is at most `maxCells`, never
    * splitting a wide glyph or surrogate pair. Zero-width and control
    * characters are kept and count as 0 cells. Empty when `maxCells <= 0`.

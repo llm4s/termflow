@@ -28,8 +28,10 @@ private[tui] object NotificationEscapes:
     case NotificationKind.Vte      => Some(BEL)
 
   def notifyFor(kind: NotificationKind, title: String, body: String): Option[String] =
-    val t = sanitize(title)
-    val b = sanitize(body)
+    // Control characters would terminate or confuse the OSC envelope. Semicolons and pipes inside
+    // content are kept: terminals tolerate them inside the trailing payload field.
+    val t = WCWidth.stripControls(title)
+    val b = WCWidth.stripControls(body)
     kind match
       case NotificationKind.Disabled => None
       case NotificationKind.BellOnly => Some(BEL)
@@ -46,13 +48,3 @@ private[tui] object NotificationEscapes:
       case NotificationKind.Vte =>
         // OSC 777 ; notify ; <title> ; <body> BEL
         Some(s"${ESC}]777;notify;$t;$b${BEL}")
-
-  /**
-   * Strip bytes that would terminate or confuse the OSC envelope: BEL, ESC,
-   * and any other C0 control. Semicolons and pipes inside content are kept
-   * — terminals tolerate them inside the trailing payload field.
-   */
-  private def sanitize(s: String): String =
-    val out = new StringBuilder(s.length)
-    s.foreach(c => if c >= 0x20 && c != 0x7f then out.append(c))
-    out.toString

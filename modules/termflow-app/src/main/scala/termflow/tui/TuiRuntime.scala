@@ -138,6 +138,12 @@ object TuiRuntime:
   private[tui] def unexpectedMessage(e: Throwable): String =
     Option(e.getMessage).filter(_.trim.nonEmpty).getOrElse(e.getClass.getSimpleName)
 
+  /** Line breaks are kept because config errors list one problem per line. */
+  private[tui] def startupFailureText(e: Throwable): String =
+    s"TermFlow startup failed: ${unexpectedMessage(e)}".linesIterator
+      .map(WCWidth.stripControls(_) + System.lineSeparator())
+      .mkString
+
   /**
    * Run a TUI application, loading configuration from the environment.
    *
@@ -174,7 +180,7 @@ object TuiRuntime:
           config = config
         )
       case Failure(err) =>
-        terminalBackend.write(s"TermFlow startup failed: ${unexpectedMessage(err)}${System.lineSeparator()}")
+        terminalBackend.write(startupFailureText(err))
         terminalBackend.flush()
         terminalBackend.close()
 

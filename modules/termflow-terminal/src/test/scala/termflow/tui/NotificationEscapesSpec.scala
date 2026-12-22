@@ -84,3 +84,8 @@ class NotificationEscapesSpec extends AnyFunSuite:
     // which is the title again because body was empty.
     assert(seq.endsWith(s";Build$ST"))
   }
+
+  test("sanitize strips C1 controls, including the one-byte string terminator") {
+    val seq = NotificationEscapes.notifyFor(NotificationKind.Vte, "a\u009cb", "c\u009b\u0085d").get
+    assert(seq == s"${ESC}]777;notify;ab;cd${BEL}")
+  }

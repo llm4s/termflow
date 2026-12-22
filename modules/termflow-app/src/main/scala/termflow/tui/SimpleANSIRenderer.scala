@@ -59,16 +59,18 @@ object SimpleANSIRenderer:
 
   /**
    * Format a [[TermFlowError]] as the short, single-line text shown in the
-   * runtime's error banner. Public so apps that ship a custom
+   * runtime's error banner, without control characters. Public so apps that ship a custom
    * [[TuiRenderer]] can match the default's wording.
    */
-  def formatErrorBanner(err: TermFlowError): String = err match
-    case TermFlowError.ConfigError(msg)    => s"Config error: $msg"
-    case TermFlowError.ModelNotFound       => "Model not found"
-    case TermFlowError.Unexpected(msg, _)  => s"Error: $msg"
-    case TermFlowError.Validation(msg)     => s"Invalid input: $msg"
-    case TermFlowError.CommandError(input) => s"Unrecognised command: $input"
-    case TermFlowError.UnknownApp(name)    => s"Unknown app: $name"
+  def formatErrorBanner(err: TermFlowError): String =
+    val text = err match
+      case TermFlowError.ConfigError(msg)    => s"Config error: $msg"
+      case TermFlowError.ModelNotFound       => "Model not found"
+      case TermFlowError.Unexpected(msg, _)  => s"Error: $msg"
+      case TermFlowError.Validation(msg)     => s"Invalid input: $msg"
+      case TermFlowError.CommandError(input) => s"Unrecognised command: $input"
+      case TermFlowError.UnknownApp(name)    => s"Unknown app: $name"
+    WCWidth.stripControls(text)
 
   /**
    * Return a copy of `frame` with the top row replaced by a red, bold

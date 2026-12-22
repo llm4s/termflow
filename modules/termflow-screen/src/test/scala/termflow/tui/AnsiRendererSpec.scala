@@ -690,3 +690,64 @@ class AnsiRendererSpec extends AnyFunSuite:
     val row1  = frame.cells(1).map(_.ch).mkString.trim
     assert(row0.startsWith("alpha"))
     assert(row1.startsWith("beta"))
+
+  // ---- control characters in displayed text ----
+
+  /** What is left once the renderer's own CSI sequences are removed. */
+  private def printedText(ansi: String): String =
+    ansi.replaceAll("\u001b\\[[0-9;?]*[A-Za-z]", "")
+
+  private def diffOut(root: RootNode): String =
+    AnsiRenderer.diff(None, AnsiRenderer.buildFrame(root)).ansi
+
+  private def textRoot(txt: String): RootNode =
+    RootNode(40, 1, List(TextNode(XCoord(1), YCoord(1), List(Text(txt, Style())))), None)
+
+  private def inputRoot(txt: String): RootNode =
+    RootNode(40, 1, Nil, Some(InputNode(XCoord(1), YCoord(1), txt, Style())))
+
+  private val controlChars = (0x00 to 0x1f) ++ (0x7f to 0x9f)
+
+  // The regex in `printedText` would hide a leaked CSI, but it would also eat
+  // the "[31m" remainder, so exact equality catches both.
+  private val injections = List(
+    "a\u001b]0;pwned\u0007b" -> "a]0;pwnedb",
+    "a\u001b[31mb"           -> "a[31mb",
+    "a\u009b31mb"            -> "a31mb"
+  ) ++ controlChars.map(c => s"a${c.toChar}b" -> "ab")
+
+  test("control characters in text and input never reach the terminal"):
+    injections.foreach { case (raw, expected) =>
+      val hint = raw.map(_.toInt.toHexString).mkString(" ")
+      assert(printedText(diffOut(textRoot(raw))) == expected, s"diff, text: $hint")
+      assert(printedText(diffOut(inputRoot(raw))).trim == expected, s"diff, input: $hint")
+      assert(printedText(AnsiRenderer.renderPatch(textRoot(raw))) == expected, s"renderPatch, text: $hint")
+      assert(printedText(AnsiRenderer.renderPatch(inputRoot(raw))).trim == expected, s"renderPatch, input: $hint")
+      assert(printedText(AnsiRenderer.inputPatch(inputRoot(raw))).trim == expected, s"inputPatch: $hint")
+    }
+
+  test("control characters are absent from the frame's cells and take no column"):
+    val frame = AnsiRenderer.buildFrame(textRoot("a\t\u0000\u001bb"))
+    assert(frame.cells(0).take(2).map(_.glyph).toList == List("a", "b"))
+
+  test("zero-width characters still attach to the previous glyph"):
+    val zwj = "\ud83d\udc68\u200d\ud83d\udcbb"
+    List("e\u0301", "\u2764\ufe0f", zwj).foreach { txt =>
+      assert(printedText(diffOut(textRoot(txt))) == txt)
+      assert(printedText(AnsiRenderer.renderPatch(textRoot(txt))) == txt)
+    }
+    // A dropped control character does not detach the mark that follows it.
+    assert(printedText(diffOut(textRoot("e\u0007\u0301"))) == "e\u0301")
+
+  test("control characters in border glyphs and hand-built cells print as a space"):
+    val chars = BorderChars('\u001b', '\u009b', '\n', '\u0000', '\t', '\r')
+    val box   = BoxNode(XCoord(1), YCoord(1), 3, 3, Nil, Style(border = true, fg = Color.Red), chars)
+    val root  = RootNode(3, 3, List(box), None)
+    assert(printedText(diffOut(root)) == " " * 8)
+    assert(printedText(AnsiRenderer.renderPatch(root)) == " " * 9)
+
+    val cells = Array(
+      Array(AnsiRenderer.RenderCell('\u001b', Style()), AnsiRenderer.RenderCell('x', Style(), 1, "x\u001b]0;t\u0007"))
+    )
+    val frame = AnsiRenderer.RenderFrame(2, 1, cells, None)
+    assert(printedText(AnsiRenderer.diff(None, frame).ansi) == " x]0;t")

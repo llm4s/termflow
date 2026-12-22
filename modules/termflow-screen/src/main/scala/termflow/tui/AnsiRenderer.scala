@@ -103,7 +103,10 @@ object AnsiRenderer:
    *              supplementary code points such as emoji.
    */
   final case class RenderCell(ch: Char, style: Style, width: Int = 1, glyph: String = ""):
-    def renderedGlyph: String = if glyph.nonEmpty then glyph else ch.toString
+    /** Text to emit: never a control character, and a space if nothing else is left, so the column stays filled. */
+    def renderedGlyph: String =
+      val text = WCWidth.stripControls(if glyph.nonEmpty then glyph else ch.toString)
+      if text.isEmpty then " " else text
   final case class RenderFrame(
     width: Int,
     height: Int,
@@ -326,7 +329,7 @@ object AnsiRenderer:
       case TextNode(x, y, l) =>
         out.append(moveTo(x, y))
         l.foreach { case Text(str, style) =>
-          out.append(styleToAnsi(style, depth, extendedStyles)).append(str).append(reset)
+          out.append(styleToAnsi(style, depth, extendedStyles)).append(WCWidth.stripControls(str)).append(reset)
         }
 
       case BoxNode(x, y, w, h, children, style, chars) =>
@@ -345,15 +348,16 @@ object AnsiRenderer:
     out: StringBuilder,
     depth: ColorDepth
   ): Unit =
-    val inner      = math.max(0, w - 2)
-    val horizontal = chars.horizontal.toString * inner
-    val v          = chars.vertical
+    def glyph(ch: Char) = RenderCell(ch, Style()).renderedGlyph
+    val inner           = math.max(0, w - 2)
+    val horizontal      = glyph(chars.horizontal) * inner
+    val v               = glyph(chars.vertical)
     out
       .append(moveTo(x, y))
       .append(colorToAnsi(color, isBg = false, depth))
-      .append(s"${chars.topLeft}$horizontal${chars.topRight}")
+      .append(s"${glyph(chars.topLeft)}$horizontal${glyph(chars.topRight)}")
     (1 until (h - 1)).foreach(row => out.append(moveTo(x, y + row)).append(s"$v${" " * inner}$v"))
-    out.append(moveTo(x, y + (h - 1))).append(s"${chars.bottomLeft}$horizontal${chars.bottomRight}")
+    out.append(moveTo(x, y + (h - 1))).append(s"${glyph(chars.bottomLeft)}$horizontal${glyph(chars.bottomRight)}")
     out.append(reset)
 
   private def visibleInput(inp: InputNode, rootWidth: Int): VisibleInput =
@@ -429,7 +433,7 @@ object AnsiRenderer:
     val baseStyle = inp.style
     val baseAnsi  = styleToAnsi(baseStyle, depth, extendedStyles)
     // Draw the bounded single-line viewport only; never rely on terminal soft-wrap.
-    out.append(baseAnsi).append(visible.text).append(reset)
+    out.append(baseAnsi).append(WCWidth.stripControls(visible.text)).append(reset)
 
     // Place the hardware cursor at the logical editing position.
     out.append(moveTo(inp.x + visible.cursorIndex, inp.y))
@@ -498,7 +502,8 @@ object AnsiRenderer:
           putCell(col, y, RenderCell(glyph.charAt(0), style, 1, glyph))
           lastGlyphCol = col
           col += 1
-        // Combining marks / variation selectors / control / zero-width:
+        // Control characters are dropped: the terminal would act on them.
+        // Combining marks / variation selectors / zero-width:
         // attach them to the previous visible glyph so emoji presentation
         // sequences like U+2764 U+FE0F survive into the emitted cell text.
         //
@@ -508,7 +513,7 @@ object AnsiRenderer:
         // silently dropped it but `lastGlyphCol` still points past the array.
         // Indexing `cells` directly there throws ArrayIndexOutOfBounds and
         // crashes the whole render loop.
-        else if lastGlyphCol >= 1 then
+        else if lastGlyphCol >= 1 && !Character.isISOControl(cp) then
           val gx = lastGlyphCol - 1
           val gy = y - 1
           if gy >= 0 && gy < height && gx >= 0 && gx < width then

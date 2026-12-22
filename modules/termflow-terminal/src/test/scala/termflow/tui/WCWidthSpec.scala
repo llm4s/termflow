@@ -116,3 +116,10 @@ class WCWidthSpec extends AnyFunSuite:
       assert(WCWidth.charIndexAtCell("\u0301a", n) == 0)
     }
   }
+
+  test("stripControls removes C0, DEL and C1 and keeps everything else") {
+    val controls = ((0x00 to 0x1f) ++ (0x7f to 0x9f)).map(_.toChar).mkString
+    val kept     = " ~\u00a0" + eAcute + "\u200d\ufe0f中" + rocket
+    assert(WCWidth.stripControls(controls + kept + controls) == kept)
+    assert(WCWidth.stripControls(kept) eq kept)
+  }

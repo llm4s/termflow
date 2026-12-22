@@ -99,6 +99,11 @@ class TuiRuntimeSpec extends AnyFunSuite:
     val messageEx = new IllegalArgumentException("boom")
     assert(TuiRuntime.unexpectedMessage(messageEx) == "boom")
 
+  test("startupFailureText keeps line breaks but drops other control characters"):
+    val err = new RuntimeException("bad\u001b]0;t\u0007\r\n  - key\u009b")
+    val nl  = System.lineSeparator()
+    assert(TuiRuntime.startupFailureText(err) == s"TermFlow startup failed: bad]0;t$nl  - key$nl")
+
   test("runtime shutdown closes terminal backend and omits goodbye text"):
     val backend = new TrackingTerminalBackend
 

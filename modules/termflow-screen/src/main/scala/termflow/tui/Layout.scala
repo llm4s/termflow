@@ -567,6 +567,9 @@ object Layout:
           val dy      = at.y.value - resized.y.value
           if dx == 0 && dy == 0 then List(resized)
           else List(translate(resized, dx, dy))
+        case Zone(id, content) =>
+          // Zones are invisible to layout: move the Fill inside so it still reaches an Elem.
+          resolveImpl(Zone(id, Fill(content)), at, availableWidth, availableHeight, builder)
         case _ =>
           // Forward the budget into nested Row/Column/Fill etc.
           resolveImpl(inner, at, availableWidth, availableHeight, builder)
@@ -835,6 +838,13 @@ object Layout:
     b.bottom.foreach(z => emit(z, Coord(XCoord(midX), YCoord(botY)), midSpanW, botActualH))
     out.result()
 
+  /** Whether `layout` is a [[Fill]], looking through any [[Zone]] wrappers. */
+  @scala.annotation.tailrec
+  private def expands(layout: Layout): Boolean = layout match
+    case Fill(_)        => true
+    case Zone(_, inner) => expands(inner)
+    case _              => false
+
   /**
    * Compute per-child major-axis sizes for a Row/Column under an optional
    * total budget. Fill children share the budget left over after fixed
@@ -852,7 +862,7 @@ object Layout:
       val (w, h) = measure(c)
       if axisIsRow then w else h
     }
-    val isFill  = children.map(_.isInstanceOf[Fill]).toIndexedSeq
+    val isFill  = children.map(expands).toIndexedSeq
     val anyFill = isFill.contains(true)
 
     if !anyFill || available < 0 then

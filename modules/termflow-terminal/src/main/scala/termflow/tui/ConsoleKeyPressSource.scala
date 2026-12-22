@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import scala.annotation.tailrec
 import scala.util.Success
 import scala.util.Try
+import scala.util.control.NonFatal
 
 enum InputRead:
   case Key(key: InputKey)
@@ -276,6 +277,9 @@ object ConsoleKeyPressSource:
   def apply(reader: Reader): TerminalKeySource =
     val bridge = new LinkedBlockingQueue[Integer]()
 
+    @volatile var closed                       = false
+    @volatile var readError: Option[Throwable] = None // set before EndOfStream is queued
+
     // Producer: read raw ints from the reader
     val producerThread = ThreadUtils.startThread(() =>
       try
@@ -287,7 +291,13 @@ object ConsoleKeyPressSource:
             bridge.put(c)
             loop()
         loop()
-      catch case _: InterruptedException => ()
+      catch
+        case _: InterruptedException => ()
+        // Closing the source interrupts the read, which JLine reports as an IOException.
+        case NonFatal(e) =>
+          if !closed then
+            readError = Some(e)
+            bridge.put(EndOfStream)
     )
 
     val inputReads = new LinkedBlockingQueue[InputRead]()
@@ -308,6 +318,7 @@ object ConsoleKeyPressSource:
             val c = bridge.take().intValue()
             if c == EndOfStream then
               flushPending()
+              readError.foreach(e => inputReads.put(InputRead.Failed(e)))
               inputReads.put(InputRead.End)
               loop(false)
             else
@@ -336,8 +347,6 @@ object ConsoleKeyPressSource:
     )
 
     new TerminalKeySource:
-      @volatile private var closed = false
-
       private def joinQuietly(t: Thread): Unit =
         try t.join(200L)
         catch {

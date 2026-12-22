@@ -1,10 +1,21 @@
 package termflow.tui
 
+import org.scalatest.concurrent.Signaler
+import org.scalatest.concurrent.ThreadSignaler
+import org.scalatest.concurrent.TimeLimits.failAfter
+import org.scalatest.exceptions.TestFailedDueToTimeoutException
 import org.scalatest.funsuite.AnyFunSuite
+import org.scalatest.time.SpanSugar.*
 import termflow.tui.InputRead.Key
 import termflow.tui.KeyDecoder.InputKey
 
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.io.Reader
 import java.io.StringReader
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class ConsoleKeyPressSourceSpec extends AnyFunSuite:
@@ -331,3 +342,63 @@ class ConsoleKeyPressSourceSpec extends AnyFunSuite:
     finally
       assert(src.close().isSuccess)
       ()
+
+  // ---- Reader failures ----
+
+  // failAfter only interrupts a blocked call when given this signaler.
+  private given Signaler = ThreadSignaler
+
+  /** Serves `data`, then fails with `error`. */
+  private def failingReader(data: String, error: IOException): Reader = new StringReader(data):
+    override def read(): Int =
+      val c = super.read()
+      if c == -1 then throw error else c
+
+  /** `next()` with a time limit, so a dead reader thread fails the test instead of hanging it. */
+  private def nextRead(source: TerminalKeySource): InputRead =
+    failAfter(5.seconds)(source.next())
+
+  private def assertReadsThenFails(data: String, expected: InputKey*): Unit =
+    val error  = new IOException("terminal lost")
+    val source = ConsoleKeyPressSource(failingReader(data, error))
+    try
+      expected.foreach(key => assert(nextRead(source) == Key(key)))
+      assert(nextRead(source) == InputRead.Failed(error))
+      assert(nextRead(source) == InputRead.End)
+    finally
+      assert(source.close().isSuccess)
+      ()
+
+  test("a read error is delivered as Failed, then End"):
+    assertReadsThenFails("")
+
+  test("keys read before a read error are delivered first"):
+    assertReadsThenFails("ab", InputKey.CharKey('a'), InputKey.CharKey('b'))
+
+  test("a read error inside an escape sequence or paste is still delivered"):
+    assertReadsThenFails("\u001b", InputKey.Escape)
+    assertReadsThenFails("\u001bO", InputKey.Escape)
+    assertReadsThenFails("\u001b[1;", InputKey.Unknown("CSI 1;"))
+    assertReadsThenFails("\u001b[200~hi\u001b[20", InputKey.Paste("hi\u001b[20"))
+
+  test("a read error caused by close is silent"):
+    val error   = new InterruptedIOException("closed")
+    val reading = new CountDownLatch(1)
+    val reader = new StringReader(""):
+      override def read(): Int =
+        reading.countDown()
+        try
+          new CountDownLatch(1).await()
+          -1
+        catch case _: InterruptedException => throw error
+
+    val uncaught = new AtomicBoolean(false)
+    val previous = Thread.getDefaultUncaughtExceptionHandler
+    Thread.setDefaultUncaughtExceptionHandler((_, e) => if e eq error then uncaught.set(true))
+    try
+      val source = ConsoleKeyPressSource(reader)
+      assert(reading.await(5, TimeUnit.SECONDS))
+      assert(source.close().isSuccess) // joins the reader thread
+      assert(!uncaught.get())
+      intercept[TestFailedDueToTimeoutException](failAfter(100.millis)(source.next())): Unit
+    finally Thread.setDefaultUncaughtExceptionHandler(previous)

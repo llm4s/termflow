@@ -1,5 +1,7 @@
 package termflow.tui
 
+import java.util.concurrent.atomic.AtomicBoolean
+
 /**
  * Stateful [[TuiRenderer]] that wraps [[AnsiRenderer]] for incremental
  * frame painting against a [[TerminalBackend]].
@@ -25,6 +27,9 @@ package termflow.tui
 final case class SimpleANSIRenderer() extends TuiRenderer:
   private var lastFrame: Option[AnsiRenderer.RenderFrame] = None
   private val FullRepaintRowThreshold                     = 6
+  private val repaintRequested                            = new AtomicBoolean(false)
+
+  override private[tui] def requestRepaint(): Unit = repaintRequested.set(true)
 
   override def render(
     textNode: RootNode,
@@ -32,13 +37,16 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
     terminal: TerminalBackend,
     renderMetrics: RenderMetrics
   ): Unit =
+    // Read before the size, so a resize during this render repaints again in the next one.
+    val repaint   = repaintRequested.getAndSet(false)
     val baseFrame = SimpleANSIRenderer.clip(AnsiRenderer.buildFrame(textNode), terminal.width, terminal.height)
     val currentFrame = err match
       case Some(e) => SimpleANSIRenderer.overlayErrorBanner(baseFrame, e)
       case None    => baseFrame
-    val resized = lastFrame.exists(prev => prev.width != currentFrame.width || prev.height != currentFrame.height)
-    val depth   = terminal.capabilities.colorDepth
-    val ext     = terminal.capabilities.extendedStyles
+    val resized = repaint ||
+      lastFrame.exists(prev => prev.width != currentFrame.width || prev.height != currentFrame.height)
+    val depth = terminal.capabilities.colorDepth
+    val ext   = terminal.capabilities.extendedStyles
     val initialDiff =
       if resized then AnsiRenderer.diff(None, currentFrame, depth, ext)
       else AnsiRenderer.diff(lastFrame, currentFrame, depth, ext)

@@ -1,5 +1,6 @@
 package termflow.tui
 
+import org.jline.terminal.Terminal
 import org.jline.terminal.impl.LineDisciplineTerminal
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -77,6 +78,21 @@ class TerminalBackendSpec extends AnyFunSuite:
       terminal.processInputBytes(keys)
       // Bounded reads: a key swallowed as a signal yields -2 instead of blocking.
       assert(keys.map(_ => terminal.reader().read(1000L)).toList == List(3, 26, 28))
+    finally terminal.close()
+
+  test("a resize signal reaches every listener until it unregisters"):
+    val terminal = new LineDisciplineTerminal("test", "ansi", new ByteArrayOutputStream(), StandardCharsets.UTF_8)
+    try
+      var calls  = List.empty[String]
+      val signal = new JLineTerminalBackend.ResizeSignal(terminal)
+      val first  = signal.listen(() => calls ::= "first")
+      signal.listen(() => throw new RuntimeException("boom")): Unit
+      signal.listen(() => calls ::= "last"): Unit
+      terminal.raise(Terminal.Signal.WINCH)
+      assert(calls == List("last", "first"))
+      first()
+      terminal.raise(Terminal.Signal.WINCH)
+      assert(calls == List("last", "last", "first"))
     finally terminal.close()
 
   test("default onResize returns None"):

@@ -268,6 +268,49 @@ class TuiRuntimeSpec extends AnyFunSuite:
     assert(seen.contains(Msg.Step))
     assert(seen.contains(Msg.Done))
 
+  test("a resize repaints the whole screen, even at an unchanged size and without Sub.TerminalResize"):
+    val frames   = new java.util.concurrent.CopyOnWriteArrayList[String]()
+    val repaints = new java.util.concurrent.CountDownLatch(2)
+
+    // Shrinks and grows back as soon as the first frame is drawn.
+    object Backend extends TerminalBackend:
+      private var listener: Option[() => Unit] = None
+      override def reader: Reader              = new StringReader("")
+      override def writer                      = new StringWriter()
+      override def width: Int                  = 80
+      override def height: Int                 = 24
+      override def close(): Unit               = ()
+      override def onResize(l: () => Unit): Option[() => Unit] =
+        listener = Some(l)
+        Some(() => listener = None)
+      def hasListener: Boolean = listener.nonEmpty
+      override def write(text: String): Unit =
+        if text.contains("hello") then
+          frames.add(text)
+          repaints.countDown()
+          if frames.size == 1 then listener.foreach(_())
+
+    object App extends TuiApp[Int, Unit]:
+      override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        // Exit is only published once both frames are drawn, or on timeout.
+        val stopper = new Thread(() =>
+          repaints.await(2, java.util.concurrent.TimeUnit.SECONDS): Unit
+          ctx.publish(Cmd.Exit)
+        )
+        stopper.setDaemon(true)
+        stopper.start()
+        Tui(0)
+      override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] = Tui(model)
+      override def view(model: Int): RootNode =
+        RootNode(80, 24, List(TextNode(1.x, 1.y, List(Text("hello", Style())))), input = None)
+      override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+    TuiRuntime.run(App, SimpleANSIRenderer(), Backend, TestConfig)
+
+    assert(frames.size == 2)
+    assert(frames.get(1).startsWith(ANSI.clearScreen))
+    assert(!Backend.hasListener)
+
   test("TuiRuntime forwards Cmd.RequestAttention and Cmd.Notify to the backend"):
     final class CapturingBackend extends TerminalBackend:
       val out                     = new StringWriter()

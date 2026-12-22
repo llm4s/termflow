@@ -38,6 +38,9 @@ trait TuiRenderer:
     renderMetrics: RenderMetrics
   ): Unit
 
+  /** Draw the whole screen in the next [[render]]: a resize may have dropped cells. Thread-safe. */
+  private[tui] def requestRepaint(): Unit = ()
+
 /**
  * Runtime context providing access to terminal and command publishing.
  *
@@ -233,6 +236,13 @@ object TuiRuntime:
     terminalBackend.flush()
     Runtime.getRuntime.addShutdownHook(shutdownHook)
 
+    // A terminal that shrinks and grows back has lost cells although its size is unchanged. Registered before
+    // `app.init`, so a backend that keeps only the last listener still serves the app's `Sub.TerminalResize`.
+    val stopResizeListener = terminalBackend.onResize { () =>
+      renderer.requestRepaint()
+      bus.publish(Cmd.NoCmd)
+    }
+
     try
       // Build initial model and command using the provided runtime context
       val initial: Tui[Model, Msg] = app.init(bus)
@@ -360,6 +370,7 @@ object TuiRuntime:
     finally
       // Cancel all registered subscriptions to stop background threads
       bus.cancelAllSubscriptions()
+      stopResizeListener.foreach(_())
       try Runtime.getRuntime.removeShutdownHook(shutdownHook)
       catch {
         case _: IllegalStateException => ()

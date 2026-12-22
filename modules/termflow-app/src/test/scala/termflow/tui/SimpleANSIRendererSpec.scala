@@ -133,3 +133,110 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     val out = asWriter.toString
     assert(out.contains(ANSI.clearScreen))
     assert(out.contains(ANSI.homeCursor))
+
+  private def captureRendererOut(renderer: TuiRenderer, root: RootNode): String =
+    val backend = newBackend()
+    renderer.render(root, None, backend, metrics(enabled = false))
+    backend.writer.asInstanceOf[StringWriter].toString
+
+  final private class VirtualScreen(width: Int, height: Int):
+    private val rows   = Array.fill(height, width)(' ')
+    private var cursor = Coord(XCoord(1), YCoord(1))
+
+    def rowText(row: Int): String =
+      rows(row - 1).mkString
+
+    def applyAnsi(ansi: String): Unit =
+      var i = 0
+      while i < ansi.length do
+        if ansi.charAt(i) == '\u001b' && i + 1 < ansi.length && ansi.charAt(i + 1) == '[' then
+          val commandStart = i + 2
+          var j            = commandStart
+          while j < ansi.length && !ansi.charAt(j).isLetter do j += 1
+          if j < ansi.length then
+            val params  = ansi.substring(commandStart, j)
+            val command = ansi.charAt(j)
+            command match
+              case 'H' =>
+                val parts = params.split(";", -1)
+                val row   = parts.headOption.filter(_.nonEmpty).map(_.toInt).getOrElse(1)
+                val col   = parts.lift(1).filter(_.nonEmpty).map(_.toInt).getOrElse(1)
+                cursor = Coord(XCoord(col), YCoord(row))
+              case 'K' if params == "2" =>
+                java.util.Arrays.fill(rows(cursor.y.value - 1), ' ')
+                cursor = Coord(XCoord(1), cursor.y)
+              case 'm' =>
+                ()
+              case _ =>
+                ()
+            i = j + 1
+          else i += 1
+        else
+          val x = cursor.x.value - 1
+          val y = cursor.y.value - 1
+          if y >= 0 && y < height && x >= 0 && x < width then rows(y)(x) = ansi.charAt(i)
+          cursor = Coord(cursor.x + 1, cursor.y)
+          i += 1
+
+  test("moving left inside a scrolled input keeps the trailing suffix visible"):
+    val renderer = SimpleANSIRenderer()
+    val first = RootNode(
+      width = 6,
+      height = 3,
+      children = Nil,
+      input = Some(InputNode(XCoord(1), YCoord(2), "abcdefghi", Style(), cursor = 9, lineWidth = 6))
+    )
+    val second = RootNode(
+      width = 6,
+      height = 3,
+      children = Nil,
+      input = Some(InputNode(XCoord(1), YCoord(2), "abcdefghi", Style(), cursor = 6, lineWidth = 6))
+    )
+
+    val screen = new VirtualScreen(width = 6, height = 3)
+
+    screen.applyAnsi(captureRendererOut(renderer, first))
+    screen.applyAnsi(captureRendererOut(renderer, second))
+
+    assert(screen.rowText(2).contains("ghi"))
+
+  test("SimpleANSIRenderer does not emit a full-screen clear when only the prompt cursor moves"):
+    val renderer = SimpleANSIRenderer()
+    val first = RootNode(
+      width = 20,
+      height = 5,
+      children = Nil,
+      input = Some(InputNode(XCoord(2), YCoord(4), ">> hello", Style(), cursor = 8, lineWidth = 10, prefixLength = 3))
+    )
+    val second = RootNode(
+      width = 20,
+      height = 5,
+      children = Nil,
+      input = Some(InputNode(XCoord(2), YCoord(4), ">> hello", Style(), cursor = 5, lineWidth = 10, prefixLength = 3))
+    )
+
+    captureRendererOut(renderer, first)
+    val secondOut = captureRendererOut(renderer, second)
+    assert(secondOut.nonEmpty)
+    assert(!secondOut.contains(ANSI.clearScreen))
+    assert(!secondOut.contains(ANSI.homeCursor))
+
+  test("SimpleANSIRenderer falls back to a full repaint when many rows change"):
+    val renderer = SimpleANSIRenderer()
+    val first = RootNode(
+      width = 20,
+      height = 8,
+      children = List.tabulate(2)(row => TextNode(XCoord(1), YCoord(row + 1), List(Text(s"row-$row", Style())))),
+      input = None
+    )
+    val second = RootNode(
+      width = 20,
+      height = 8,
+      children = List.tabulate(7)(row => TextNode(XCoord(1), YCoord(row + 1), List(Text(s"changed-$row", Style())))),
+      input = None
+    )
+
+    captureRendererOut(renderer, first)
+    val secondOut = captureRendererOut(renderer, second)
+    assert(secondOut.contains(ANSI.clearScreen))
+    assert(secondOut.contains(ANSI.homeCursor))

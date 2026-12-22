@@ -29,6 +29,35 @@ class AnsiRendererSpec extends AnyFunSuite:
     assert(AnsiRenderer.moveTo(Coord(XCoord(1), YCoord(1))) == "[1;1H")
     assert(AnsiRenderer.moveTo(Coord(XCoord(10), YCoord(5))) == "[5;10H")
 
+  test("XCoord arithmetic works correctly"):
+    val x = XCoord(5)
+    assert((x + 3).value == 8)
+    assert((x - 2).value == 3)
+
+  test("YCoord arithmetic works correctly"):
+    val y = YCoord(10)
+    assert((y + 5).value == 15)
+    assert((y - 3).value == 7)
+
+  test("Color ordinal values are correct"):
+    assert(Color.Default.ordinal == 0)
+    assert(Color.Black.ordinal == 1)
+    assert(Color.Red.ordinal == 2)
+    assert(Color.Green.ordinal == 3)
+    assert(Color.Yellow.ordinal == 4)
+    assert(Color.Blue.ordinal == 5)
+    assert(Color.Magenta.ordinal == 6)
+    assert(Color.Cyan.ordinal == 7)
+    assert(Color.White.ordinal == 8)
+
+  test("Style defaults are correct"):
+    val style = Style()
+    assert(style.fg == Color.Default)
+    assert(style.bg == Color.Default)
+    assert(!style.bold)
+    assert(!style.underline)
+    assert(!style.border)
+
   test("ANSI constants are correctly defined"):
     assert(ANSI.saveCursor == "[s")
     assert(ANSI.restoreCursor == "[u")
@@ -381,25 +410,25 @@ class AnsiRendererSpec extends AnyFunSuite:
     val out = styleSgr(
       Style(italic = true, dim = true, reverse = true, blink = true, strikethrough = true)
     )
-    assert(out.contains("[2m"), s"dim missing: $out")
-    assert(out.contains("[3m"), s"italic missing: $out")
-    assert(out.contains("[5m"), s"blink missing: $out")
-    assert(out.contains("[7m"), s"reverse missing: $out")
-    assert(out.contains("[9m"), s"strikethrough missing: $out")
+    assert(out.contains("\u001b[2m"), s"dim missing: $out")
+    assert(out.contains("\u001b[3m"), s"italic missing: $out")
+    assert(out.contains("\u001b[5m"), s"blink missing: $out")
+    assert(out.contains("\u001b[7m"), s"reverse missing: $out")
+    assert(out.contains("\u001b[9m"), s"strikethrough missing: $out")
 
   test("extended style codes are stripped when capability is disabled, bold/underline still emit"):
     val out =
       styleSgr(Style(bold = true, underline = true, italic = true, reverse = true), extendedStyles = false)
-    assert(out.contains("[1m"), s"bold should still emit: $out")
-    assert(out.contains("[4m"), s"underline should still emit: $out")
-    assert(!out.contains("[3m"), s"italic should be stripped: $out")
-    assert(!out.contains("[7m"), s"reverse should be stripped: $out")
+    assert(out.contains("\u001b[1m"), s"bold should still emit: $out")
+    assert(out.contains("\u001b[4m"), s"underline should still emit: $out")
+    assert(!out.contains("\u001b[3m"), s"italic should be stripped: $out")
+    assert(!out.contains("\u001b[7m"), s"reverse should be stripped: $out")
 
   test("Style defaults leave all extended attributes off"):
     val s = Style()
     assert(!s.italic && !s.dim && !s.reverse && !s.strikethrough && !s.blink)
     val out = styleSgr(s)
-    Seq("[2m", "[3m", "[5m", "[7m", "[9m").foreach { code =>
+    Seq("\u001b[2m", "\u001b[3m", "\u001b[5m", "\u001b[7m", "\u001b[9m").foreach { code =>
       assert(!out.contains(code), s"unexpected code $code in: $out")
     }
 

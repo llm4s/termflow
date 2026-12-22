@@ -526,74 +526,90 @@ object Layout:
    *                        [[Column]]. `-1` = unbounded.
    */
   def resolveTo(layout: Layout, at: Coord, availableWidth: Int, availableHeight: Int): List[VNode] =
-    layout match
-      case Zone(_, inner) =>
-        // Hit-test zones are transparent to the regular resolver — they
-        // only matter when callers use [[resolveTracked]].
-        resolveTo(inner, at, availableWidth, availableHeight)
+    resolveImpl(layout, at, availableWidth, availableHeight, builder = None)
 
-      case Elem(v) =>
-        val dx = at.x.value - v.x.value
-        val dy = at.y.value - v.y.value
-        if dx == 0 && dy == 0 then List(v)
-        else List(translate(v, dx, dy))
+  /**
+   * Shared resolver behind [[resolveTo]] and [[resolveTracked]]. Zone
+   * rectangles are measured and recorded only when `builder` is defined.
+   */
+  private def resolveImpl[Id](
+    layout: Layout,
+    at: Coord,
+    availableWidth: Int,
+    availableHeight: Int,
+    builder: Option[scala.collection.mutable.Builder[(Id, Rect), Vector[(Id, Rect)]]]
+  ): List[VNode] = layout match
+    case Zone(id, inner) =>
+      builder.foreach { b =>
+        val (w, h) = trackedSize(inner, availableWidth, availableHeight)
+        // Cast is unchecked at runtime due to erasure. Callers should use a
+        // uniform id type across a single tracked tree.
+        b += id.asInstanceOf[Id] -> Rect(at.x.value, at.y.value, w, h)
+      }
+      resolveImpl(inner, at, availableWidth, availableHeight, builder)
 
-      case Spacer(_, _) => Nil
+    case Elem(v) =>
+      val dx = at.x.value - v.x.value
+      val dy = at.y.value - v.y.value
+      if dx == 0 && dy == 0 then List(v)
+      else List(translate(v, dx, dy))
 
-      case Fill(inner) =>
-        inner match
-          case Elem(v) if availableWidth >= 0 || availableHeight >= 0 =>
-            // Actively resize the wrapped vnode to consume the assigned
-            // budget. Only BoxNodes can be resized; text/input keep their
-            // natural width — Fill around them just reserves space.
-            val resized = resizeForFill(v, availableWidth, availableHeight)
-            val dx      = at.x.value - resized.x.value
-            val dy      = at.y.value - resized.y.value
-            if dx == 0 && dy == 0 then List(resized)
-            else List(translate(resized, dx, dy))
-          case _ =>
-            // Forward the budget into nested Row/Column/Fill etc.
-            resolveTo(inner, at, availableWidth, availableHeight)
+    case Spacer(_, _) => Nil
 
-      case Row(gap, cs) =>
-        val g         = math.max(0, gap)
-        val n         = cs.size
-        val widths    = distributeMajor(cs, availableWidth, g, axisIsRow = true)
-        val rowHeight = if availableHeight >= 0 then availableHeight else cs.map(measure(_)._2).maxOption.getOrElse(0)
-        var xCursor   = at.x.value
-        val out       = List.newBuilder[VNode]
-        var i         = 0
-        while i < n do
-          val child = cs(i)
-          val cw    = widths(i)
-          out ++= resolveTo(child, Coord(XCoord(xCursor), at.y), cw, rowHeight)
-          xCursor += cw
-          if i < n - 1 then xCursor += g
-          i += 1
-        out.result()
+    case Fill(inner) =>
+      inner match
+        case Elem(v) if availableWidth >= 0 || availableHeight >= 0 =>
+          // Actively resize the wrapped vnode to consume the assigned
+          // budget. Only BoxNodes can be resized; text/input keep their
+          // natural width — Fill around them just reserves space.
+          val resized = resizeForFill(v, availableWidth, availableHeight)
+          val dx      = at.x.value - resized.x.value
+          val dy      = at.y.value - resized.y.value
+          if dx == 0 && dy == 0 then List(resized)
+          else List(translate(resized, dx, dy))
+        case _ =>
+          // Forward the budget into nested Row/Column/Fill etc.
+          resolveImpl(inner, at, availableWidth, availableHeight, builder)
 
-      case Column(gap, cs) =>
-        val g        = math.max(0, gap)
-        val n        = cs.size
-        val heights  = distributeMajor(cs, availableHeight, g, axisIsRow = false)
-        val colWidth = if availableWidth >= 0 then availableWidth else cs.map(measure(_)._1).maxOption.getOrElse(0)
-        var yCursor  = at.y.value
-        val out      = List.newBuilder[VNode]
-        var i        = 0
-        while i < n do
-          val child = cs(i)
-          val ch    = heights(i)
-          out ++= resolveTo(child, Coord(at.x, YCoord(yCursor)), colWidth, ch)
-          yCursor += ch
-          if i < n - 1 then yCursor += g
-          i += 1
-        out.result()
+    case Row(gap, cs) =>
+      val g         = math.max(0, gap)
+      val n         = cs.size
+      val widths    = distributeMajor(cs, availableWidth, g, axisIsRow = true)
+      val rowHeight = if availableHeight >= 0 then availableHeight else cs.map(measure(_)._2).maxOption.getOrElse(0)
+      var xCursor   = at.x.value
+      val out       = List.newBuilder[VNode]
+      var i         = 0
+      while i < n do
+        val child = cs(i)
+        val cw    = widths(i)
+        out ++= resolveImpl(child, Coord(XCoord(xCursor), at.y), cw, rowHeight, builder)
+        xCursor += cw
+        if i < n - 1 then xCursor += g
+        i += 1
+      out.result()
 
-      case g: Grid =>
-        resolveGrid(g, at, availableWidth, availableHeight, builder = None)
+    case Column(gap, cs) =>
+      val g        = math.max(0, gap)
+      val n        = cs.size
+      val heights  = distributeMajor(cs, availableHeight, g, axisIsRow = false)
+      val colWidth = if availableWidth >= 0 then availableWidth else cs.map(measure(_)._1).maxOption.getOrElse(0)
+      var yCursor  = at.y.value
+      val out      = List.newBuilder[VNode]
+      var i        = 0
+      while i < n do
+        val child = cs(i)
+        val ch    = heights(i)
+        out ++= resolveImpl(child, Coord(at.x, YCoord(yCursor)), colWidth, ch, builder)
+        yCursor += ch
+        if i < n - 1 then yCursor += g
+        i += 1
+      out.result()
 
-      case b: Border =>
-        resolveBorder(b, at, availableWidth, availableHeight, builder = None)
+    case g: Grid =>
+      resolveGrid(g, at, availableWidth, availableHeight, builder)
+
+    case b: Border =>
+      resolveBorder(b, at, availableWidth, availableHeight, builder)
 
   /**
    * Internal placement record for a [[Grid]] cell — the resolved
@@ -722,9 +738,7 @@ object Layout:
         (p.row until p.row + p.rowSpan).map(rowHeights).sum +
           rg * math.max(0, p.rowSpan - 1)
       val origin = Coord(XCoord(colX(p.col)), YCoord(rowY(p.row)))
-      builder match
-        case Some(b) => out ++= resolveTrackedImpl(p.cell.content, origin, cellW, cellH, b)
-        case None    => out ++= resolveTo(p.cell.content, origin, cellW, cellH)
+      out ++= resolveImpl(p.cell.content, origin, cellW, cellH, builder)
     }
     out.result()
 
@@ -805,9 +819,7 @@ object Layout:
 
     val out = List.newBuilder[VNode]
     def emit(zone: Layout, origin: Coord, w: Int, h: Int): Unit =
-      builder match
-        case Some(bb) => out ++= resolveTrackedImpl(zone, origin, w, h, bb)
-        case None     => out ++= resolveTo(zone, origin, w, h)
+      out ++= resolveImpl(zone, origin, w, h, builder)
 
     // Inset top/bottom to the middle columns so the corner columns owned by
     // left/right stay clear (issue #209). Collapses to the full width when
@@ -931,81 +943,8 @@ object Layout:
     availableHeight: Int = -1
   ): (List[VNode], HitTest[Id]) =
     val builder = Vector.newBuilder[(Id, Rect)]
-    val nodes   = resolveTrackedImpl(layout, at, availableWidth, availableHeight, builder)
+    val nodes   = resolveImpl(layout, at, availableWidth, availableHeight, Some(builder))
     (nodes, HitTest(builder.result()))
-
-  private def resolveTrackedImpl[Id](
-    layout: Layout,
-    at: Coord,
-    availableWidth: Int,
-    availableHeight: Int,
-    builder: scala.collection.mutable.Builder[(Id, Rect), Vector[(Id, Rect)]]
-  ): List[VNode] = layout match
-    case Zone(id, inner) =>
-      val (w, h) = trackedSize(inner, availableWidth, availableHeight)
-      // Cast is unchecked at runtime due to erasure. Callers should use a
-      // uniform id type across a single tracked tree.
-      builder += id.asInstanceOf[Id] -> Rect(at.x.value, at.y.value, w, h)
-      resolveTrackedImpl(inner, at, availableWidth, availableHeight, builder)
-
-    case Elem(v) =>
-      val dx = at.x.value - v.x.value
-      val dy = at.y.value - v.y.value
-      if dx == 0 && dy == 0 then List(v)
-      else List(translate(v, dx, dy))
-
-    case Spacer(_, _) => Nil
-
-    case Fill(inner) =>
-      inner match
-        case Elem(v) if availableWidth >= 0 || availableHeight >= 0 =>
-          val resized = resizeForFill(v, availableWidth, availableHeight)
-          val dx      = at.x.value - resized.x.value
-          val dy      = at.y.value - resized.y.value
-          if dx == 0 && dy == 0 then List(resized)
-          else List(translate(resized, dx, dy))
-        case _ =>
-          resolveTrackedImpl(inner, at, availableWidth, availableHeight, builder)
-
-    case Row(gap, cs) =>
-      val g         = math.max(0, gap)
-      val n         = cs.size
-      val widths    = distributeMajor(cs, availableWidth, g, axisIsRow = true)
-      val rowHeight = if availableHeight >= 0 then availableHeight else cs.map(measure(_)._2).maxOption.getOrElse(0)
-      var xCursor   = at.x.value
-      val out       = List.newBuilder[VNode]
-      var i         = 0
-      while i < n do
-        val child = cs(i)
-        val cw    = widths(i)
-        out ++= resolveTrackedImpl(child, Coord(XCoord(xCursor), at.y), cw, rowHeight, builder)
-        xCursor += cw
-        if i < n - 1 then xCursor += g
-        i += 1
-      out.result()
-
-    case Column(gap, cs) =>
-      val g        = math.max(0, gap)
-      val n        = cs.size
-      val heights  = distributeMajor(cs, availableHeight, g, axisIsRow = false)
-      val colWidth = if availableWidth >= 0 then availableWidth else cs.map(measure(_)._1).maxOption.getOrElse(0)
-      var yCursor  = at.y.value
-      val out      = List.newBuilder[VNode]
-      var i        = 0
-      while i < n do
-        val child = cs(i)
-        val ch    = heights(i)
-        out ++= resolveTrackedImpl(child, Coord(at.x, YCoord(yCursor)), colWidth, ch, builder)
-        yCursor += ch
-        if i < n - 1 then yCursor += g
-        i += 1
-      out.result()
-
-    case g: Grid =>
-      resolveGrid[Id](g, at, availableWidth, availableHeight, Some(builder))
-
-    case b: Border =>
-      resolveBorder[Id](b, at, availableWidth, availableHeight, Some(builder))
 
   /**
    * Tracked rectangle size for a layout subtree. Mirrors the budget

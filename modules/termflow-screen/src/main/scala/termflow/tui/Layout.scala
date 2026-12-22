@@ -494,9 +494,8 @@ object Layout:
     case BoxNode(_, _, w, h, _, _, _) =>
       (math.max(0, w), math.max(0, h))
 
-    case InputNode(_, _, prompt, _, _, lineWidth, _) =>
-      val width = if lineWidth > 0 then lineWidth else WCWidth.stringWidth(prompt)
-      (width, 1)
+    case in: InputNode =>
+      (in.width, in.height)
 
   /**
    * Resolve a layout into absolute-positioned [[VNode]]s starting at `at`.

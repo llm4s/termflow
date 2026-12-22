@@ -326,10 +326,8 @@ object AnsiRenderer:
           (math.max(mx, cx), math.max(my, cy))
         }
 
-      case InputNode(x, y, prompt, _, _, lineWidth, _) =>
-        val w     = if lineWidth > 0 then lineWidth else WCWidth.stringWidth(prompt)
-        val right = x.value + math.max(0, w - 1)
-        (right, y.value)
+      case in: InputNode =>
+        (in.x.value + in.width - 1, in.y.value)
 
     val (contentMaxX, contentMaxY) =
       root.children.foldLeft((1, 1)) { case ((mx, my), node) =>

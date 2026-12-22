@@ -7,6 +7,10 @@ import java.io.StringWriter
 
 class AnsiRendererSpec extends AnyFunSuite:
 
+  test("buildFrame makes room for the cursor cell of an InputNode child"):
+    val inp = InputNode(XCoord(2), YCoord(1), "ab", Style())
+    assert(AnsiRenderer.buildFrame(RootNode(1, 1, List(inp), None)).width == 4)
+
   test("moveTo generates correct ANSI escape sequence"):
     assert(AnsiRenderer.moveTo(XCoord(1), YCoord(1)) == "[1;1H")
     assert(AnsiRenderer.moveTo(XCoord(10), YCoord(5)) == "[5;10H")

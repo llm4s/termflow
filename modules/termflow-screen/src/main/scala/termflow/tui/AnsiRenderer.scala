@@ -347,10 +347,17 @@ object AnsiRenderer:
     val cells                 = Array.fill(height, width)(blankCell)
     var cursor: Option[Coord] = None
 
+    // Overwriting one half of a wide glyph blanks the other, so a lead (width 2) is always followed by its
+    // continuation (width 0). Drawing a wide glyph itself is safe: its lead clears any old continuation first.
     def putCell(x1: Int, y1: Int, cell: RenderCell): Unit =
       val x = x1 - 1
       val y = y1 - 1
-      if x >= 0 && x < width && y >= 0 && y < height then cells(y)(x) = cell
+      if x >= 0 && x < width && y >= 0 && y < height then
+        val row = cells(y)
+        val old = row(x)
+        if old.width == 0 then row(x - 1) = RenderCell(' ', old.style, 1, " ")
+        else if old.width == 2 then row(x + 1) = RenderCell(' ', old.style, 1, " ")
+        row(x) = cell
 
     def drawString(x: Int, y: Int, str: String, style: Style): Unit =
       var col               = x
@@ -359,7 +366,13 @@ object AnsiRenderer:
       while i < str.length do
         val cp = str.codePointAt(i)
         val w  = WCWidth.codePointWidth(cp)
-        if w == 2 then
+        if w == 2 && (col < 1 || col >= width) then
+          // At most one half is inside the frame: draw it as a blank.
+          putCell(col, y, RenderCell(' ', style, 1, " "))
+          putCell(col + 1, y, RenderCell(' ', style, 1, " "))
+          lastGlyphCol = -1
+          col += 2
+        else if w == 2 then
           val glyph = new String(Character.toChars(cp))
           putCell(col, y, RenderCell(glyph.charAt(0), style, 2, glyph))
           putCell(col + 1, y, RenderCell(' ', style, 0, ""))

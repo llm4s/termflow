@@ -64,14 +64,12 @@ object SimpleANSIRenderer:
   private def clip(frame: AnsiRenderer.RenderFrame, columns: Int, rows: Int): AnsiRenderer.RenderFrame =
     val width  = if columns > 0 then math.min(frame.width, columns) else frame.width
     val height = if rows > 0 then math.min(frame.height, rows) else frame.height
-    // buildFrame can also leave half a wide glyph in the last column of a frame that fits.
-    def cutsWideGlyph = width == columns && frame.cells.exists(_(width - 1).width == 2)
-    if width == frame.width && height == frame.height && !cutsWideGlyph then frame
+    if width == frame.width && height == frame.height then frame
     else
       val cells = frame.cells.take(height).map { row =>
         val clipped = row.take(width)
         val last    = clipped(width - 1)
-        if last.width == 2 && width == columns then clipped(width - 1) = last.copy(ch = ' ', width = 1, glyph = " ")
+        if last.width == 2 then clipped(width - 1) = last.copy(ch = ' ', width = 1, glyph = " ")
         clipped
       }
       val cursor =

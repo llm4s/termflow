@@ -634,3 +634,46 @@ class AnsiRendererSpec extends AnyFunSuite:
     )
     val frame = AnsiRenderer.RenderFrame(2, 1, cells, None)
     assert(printedText(AnsiRenderer.diff(None, frame).ansi) == " x]0;t")
+
+  // ---- wide glyphs cut in half ----
+
+  private val under = Style(fg = Color.Red, bg = Color.Blue)
+
+  private def text(x: Int, txt: String, style: Style = Style()): TextNode =
+    TextNode(XCoord(x), YCoord(1), List(Text(txt, style)))
+
+  private def overlay(x: Int, width: Int, children: VNode*): Overlay =
+    Overlay(OverlayPosition.At(XCoord(x), YCoord(1)), width, 1, children.toList)
+
+  /** The first row's glyphs, with `_` for a continuation cell. */
+  private def cellText(root: RootNode): String =
+    AnsiRenderer.buildFrame(root).cells(0).map(c => if c.width == 0 then "_" else c.renderedGlyph).mkString
+
+  private def over(children: VNode*): RootNode =
+    RootNode(6, 1, text(1, "界世中", under) :: children.toList, None)
+
+  test("drawing over half of a wide glyph blanks the other half"):
+    val box = BoxNode(XCoord(2), YCoord(1), 4, 1, Nil, Style(border = true))
+    val inp = InputNode(XCoord(2), YCoord(1), "ab", Style(), lineWidth = 2)
+    assert(cellText(over(text(3, "a"))) == "界_a 中_", "left half")
+    assert(cellText(over(text(2, "a"))) == " a世_中_", "right half")
+    assert(cellText(over(text(2, "ab"))) == " ab 中_", "a half of two glyphs")
+    assert(cellText(over(text(2, "国"))) == " 国_ 中_", "shifted wide glyph")
+    assert(cellText(over(text(3, "国"))) == "界_国_中_", "aligned wide glyph")
+    assert(cellText(over(box)) == " ┌──┐ ", "box border")
+    assert(cellText(over().copy(input = Some(inp))) == " ab 中_", "input line")
+    assert(cellText(over().copy(overlays = List(overlay(2, 2)))) == "    中_", "overlay rectangle")
+
+  test("the blanked half keeps the style of the glyph it came from"):
+    val row = AnsiRenderer.buildFrame(over(text(2, "ab"))).cells(0)
+    assert(row(0) == AnsiRenderer.RenderCell(' ', under, 1, " "))
+    assert(row(3) == AnsiRenderer.RenderCell(' ', under, 1, " "))
+
+  test("a combining mark attaches to the glyph that cut a wide one"):
+    assert(cellText(over(text(2, "e\u0301"))) == " e\u0301世_中_")
+    assert(cellText(over(text(2, "国\u0301"))) == " 国\u0301_ 中_")
+
+  test("a wide glyph cut by the frame's edge becomes a blank and takes no combining mark"):
+    val right = RootNode(4, 1, Nil, None, overlays = List(overlay(1, 4, text(1, "abc界\u0301x"))))
+    assert(cellText(right) == "abc ")
+    assert(cellText(RootNode(4, 1, List(text(0, "界\u0301ab")), None)) == " ab ")

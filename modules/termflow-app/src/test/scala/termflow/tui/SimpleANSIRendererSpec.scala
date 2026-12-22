@@ -322,3 +322,44 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     val out = captureRendererOut(SimpleANSIRenderer(), rowsRoot(5, 1, None, "abcdefgh", "second"), 0, -1)
     assert(out.contains("abcdefgh"))
     assert(out.contains("second"))
+
+  test("short text or an overlay at any offset over mixed glyphs lands in its own columns"):
+    val width = 8
+    // Every row of narrow and wide glyphs that exactly fills the width.
+    def fill(cells: Int): List[String] =
+      if cells == 0 then List("")
+      else fill(cells - 1).map("a" + _) ++ (if cells > 1 then fill(cells - 2).map("界" + _) else Nil)
+
+    for
+      base   <- fill(width)
+      over   <- List("x", "国", "xy", "x国", "国x", "国国")
+      offset <- 0 to width
+      asText <- List(true, false)
+    do
+      val hint  = s"$over at $offset over $base, text: $asText"
+      val node  = TextNode(XCoord(if asText then offset else 1), YCoord(1), List(Text(over, Style(bold = true))))
+      val plain = rowsRoot(width, 1, None, base)
+      // The clip to the first `width` columns matches what the renderer does when text widens the frame.
+      val covered =
+        if asText then plain.copy(children = plain.children :+ node)
+        else
+          val at = OverlayPosition.At(XCoord(offset), YCoord(1))
+          plain.copy(overlays = List(Overlay(at, WCWidth.stringWidth(over), 1, List(node))))
+
+      val cells = AnsiRenderer.buildFrame(covered).cells(0)
+      cells.indices.foreach { i =>
+        if cells(i).width == 2 then assert(cells.lift(i + 1).exists(_.width == 0), hint)
+        if cells(i).width == 0 then assert(cells.lift(i - 1).exists(_.width == 2), hint)
+      }
+
+      // Cover the row and uncover it again: both diffs must leave exactly the frame's cells on screen.
+      val renderer = SimpleANSIRenderer()
+      val screen   = new VirtualScreen(width, height = 2)
+      List(plain, covered, plain).foreach { root =>
+        val frame    = AnsiRenderer.buildFrame(root).cells(0)
+        val expected = frame.take(width).map(_.ch)
+        if frame.length > width && frame(width).width == 0 then expected(width - 1) = ' '
+        screen.applyAnsi(captureRendererOut(renderer, root, width, 2))
+        assert(screen.rowText(1) == expected.mkString, hint)
+        assert(screen.rowText(2) == " " * width, hint)
+      }

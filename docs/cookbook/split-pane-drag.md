@@ -86,9 +86,8 @@ def view(m: Model): RootNode =
 - **Recolouring during drag** — `m.split.dragging` is `true` between
   Press and Release; rendering the divider in `theme.warning` gives
   immediate feedback that the gesture is live.
-- **Clamp the ratio** to `[0.05, 0.95]` if you want to keep both
-  panes visible. `SplitPane.handleMouse` doesn't clamp — it lets you
-  drag the divider all the way to the edge.
+- **Limit the ratio further** if a pane needs more room.
+  `SplitPane.handleMouse` already keeps it within `[0.05, 0.95]`.
 - **Keystroke vs mouse** — pick reasonable shortcuts for users who
   don't have a mouse or are working over an SSH session that
   doesn't pass mouse events. The showcase uses `[` / `]` / `=`.

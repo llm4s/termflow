@@ -108,10 +108,12 @@ For deterministic tests, use the testkit:
 
 - `TestRuntimeCtx` keeps subs dormant — `registerSub` does not call
   `start()`.
+- `TuiTestDriver.advanceTime` runs `Sub.Every` timers in virtual time, on
+  the test's own thread.
 - `TuiTestDriver` advances the model by feeding `Msg`s directly,
   bypassing the bus and threading concerns.
 - `KeySim` and `MouseSim` synthesise input events.
 
-Real-time behaviour (`Sub.Every` cadence, JLine reader latency) is
+Real-time behaviour (scheduler accuracy, JLine reader latency) is
 deliberately *not* covered by the testkit — that's what the sample apps
 exist for.

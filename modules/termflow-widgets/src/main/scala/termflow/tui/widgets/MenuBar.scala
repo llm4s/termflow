@@ -81,25 +81,16 @@ object MenuBar:
     else
       import KeyDecoder.InputKey.*
       key match
-        case ArrowLeft =>
-          // Open menu: close + move cursor left + reopen for symmetry.
-          val nextIdx = (state.cursor - 1 + state.menus.size) % state.menus.size
-          val nextOpen =
-            if state.openIdx.isDefined then Some(nextIdx) else None
-          KeyResult(state.copy(cursor = nextIdx, openIdx = nextOpen), None)
-
-        case ArrowRight =>
-          val nextIdx = (state.cursor + 1) % state.menus.size
-          val nextOpen =
-            if state.openIdx.isDefined then Some(nextIdx) else None
-          KeyResult(state.copy(cursor = nextIdx, openIdx = nextOpen), None)
+        case ArrowLeft  => KeyResult(moveMenu(state, -1), None)
+        case ArrowRight => KeyResult(moveMenu(state, 1), None)
 
         case ArrowDown =>
           state.openMenu match
             case Some(menu) if menu.items.nonEmpty =>
               val nextItem = (state.cursor + 1) % menu.items.size
               KeyResult(state.copy(cursor = nextItem), None)
-            case _ =>
+            case Some(_) => KeyResult(state, None) // no items: stay on the open menu
+            case None    =>
               // Collapsed: open the menu under cursor at item 0.
               KeyResult(state.copy(openIdx = Some(state.cursor), cursor = 0), None)
 
@@ -108,7 +99,8 @@ object MenuBar:
             case Some(menu) if menu.items.nonEmpty =>
               val nextItem = (state.cursor - 1 + menu.items.size) % menu.items.size
               KeyResult(state.copy(cursor = nextItem), None)
-            case _ =>
+            case Some(_) => KeyResult(state, None) // no items: stay on the open menu
+            case None =>
               KeyResult(state.copy(openIdx = Some(state.cursor), cursor = 0), None)
 
         case Enter | CharKey(' ') =>
@@ -118,7 +110,8 @@ object MenuBar:
                 state.copy(openIdx = None, cursor = state.openIdx.getOrElse(0)),
                 Some((state.openIdx.get, state.cursor))
               )
-            case _ =>
+            case Some(_) => KeyResult(state, None) // no items: stay on the open menu
+            case None =>
               KeyResult(state.copy(openIdx = Some(state.cursor), cursor = 0), None)
 
         case Escape =>
@@ -127,6 +120,12 @@ object MenuBar:
           else KeyResult(state, None)
 
         case _ => KeyResult(state, None)
+
+  /** Step `delta` menus sideways (wrapping). An open menu moves with it, starting at item 0. */
+  private def moveMenu(state: State, delta: Int): State =
+    val next = (state.openIdx.getOrElse(state.cursor) + delta + state.menus.size) % state.menus.size
+    if state.openIdx.isDefined then state.copy(openIdx = Some(next), cursor = 0)
+    else state.copy(cursor = next)
 
   /**
    * Render the bar (and the open dropdown, if any).

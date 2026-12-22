@@ -33,6 +33,7 @@ object WCWidth:
   def codePointWidth(cp: Int): Int =
     if cp == 0 then 0
     else if cp < 32 || (cp >= 0x7f && cp < 0xa0) then -1
+    else if cp < 0x300 then 1 // Latin: below every zero-width and wide range
     else if isZeroWidth(cp) then 0
     else if isWide(cp) then 2
     else 1
@@ -131,26 +132,84 @@ object WCWidth:
   /**
    * East Asian Wide / Fullwidth ranges plus the major emoji blocks. Derived
    * from Unicode UAX #11 (EastAsianWidth) — `W` and `F` rows — and a small
-   * curated set of emoji ranges. Updates with newer Unicode revisions are
+   * curated set of emoji ranges. Wide symbols and emoji are complete as of
+   * Unicode 18.0.0. Updates with newer Unicode revisions are
    * cheap (just append a range).
    */
   private def isWide(cp: Int): Boolean =
     // CJK Symbols and Punctuation .. CJK Unified Ideographs Extension A
-    (cp >= 0x1100 && cp <= 0x115f) ||   // Hangul Jamo
+    (cp >= 0x1100 && cp <= 0x115f) || // Hangul Jamo
+      // Symbols with default emoji presentation, and other wide symbols
+      (cp >= 0x231a && cp <= 0x231b) || // watch, hourglass
+      (cp >= 0x2329 && cp <= 0x232a) || // angle brackets
+      (cp >= 0x23e9 && cp <= 0x23ec) || // fast-forward .. fast down
+      cp == 0x23f0 ||                   // alarm clock
+      cp == 0x23f3 ||                   // hourglass with flowing sand
+      (cp >= 0x25fd && cp <= 0x25fe) || // medium small squares
+      (cp >= 0x2614 && cp <= 0x2615) || // umbrella with rain, hot beverage
+      (cp >= 0x2630 && cp <= 0x2637) || // trigrams
+      (cp >= 0x2648 && cp <= 0x2653) || // zodiac signs
+      cp == 0x267f ||                   // wheelchair
+      (cp >= 0x268a && cp <= 0x268f) || // monograms, digrams
+      cp == 0x2693 ||                   // anchor
+      cp == 0x26a1 ||                   // high voltage
+      (cp >= 0x26aa && cp <= 0x26ab) || // medium circles
+      (cp >= 0x26bd && cp <= 0x26be) || // soccer ball, baseball
+      (cp >= 0x26c4 && cp <= 0x26c5) || // snowman, sun behind cloud
+      cp == 0x26ce ||                   // Ophiuchus
+      cp == 0x26d4 ||                   // no entry
+      cp == 0x26ea ||                   // church
+      (cp >= 0x26f2 && cp <= 0x26f3) || // fountain, golf flag
+      cp == 0x26f5 ||                   // sailboat
+      cp == 0x26fa ||                   // tent
+      cp == 0x26fd ||                   // fuel pump
+      cp == 0x2705 ||                   // white heavy check mark
+      (cp >= 0x270a && cp <= 0x270b) || // raised fist, raised hand
+      cp == 0x2728 ||                   // sparkles
+      cp == 0x274c ||                   // cross mark
+      cp == 0x274e ||                   // squared cross mark
+      (cp >= 0x2753 && cp <= 0x2755) || // question and exclamation ornaments
+      cp == 0x2757 ||                   // heavy exclamation mark
+      (cp >= 0x2795 && cp <= 0x2797) || // heavy plus, minus, division
+      cp == 0x27b0 ||                   // curly loop
+      cp == 0x27bf ||                   // double curly loop
+      (cp >= 0x2b1b && cp <= 0x2b1c) || // large squares
+      cp == 0x2b50 ||                   // star
+      cp == 0x2b55 ||                   // heavy large circle
       (cp >= 0x2e80 && cp <= 0x303e) || // CJK Radicals Supplement, Kangxi
       (cp >= 0x3041 && cp <= 0x33ff) || // Hiragana, Katakana, CJK Sym/Punc
       (cp >= 0x3400 && cp <= 0x4dbf) || // CJK Unified Ideographs Ext A
+      (cp >= 0x4dc0 && cp <= 0x4dff) || // Yijing Hexagram Symbols
       (cp >= 0x4e00 && cp <= 0x9fff) || // CJK Unified Ideographs
       (cp >= 0xa000 && cp <= 0xa4cf) || // Yi Syllables
       (cp >= 0xac00 && cp <= 0xd7a3) || // Hangul Syllables
       (cp >= 0xf900 && cp <= 0xfaff) || // CJK Compatibility Ideographs
+      (cp >= 0xfe10 && cp <= 0xfe19) || // Vertical Forms
       (cp >= 0xfe30 && cp <= 0xfe4f) || // CJK Compatibility Forms
+      (cp >= 0xfe50 && cp <= 0xfe52) || // Small Form Variants
+      (cp >= 0xfe54 && cp <= 0xfe66) || // Small Form Variants
+      (cp >= 0xfe68 && cp <= 0xfe6b) || // Small Form Variants
       (cp >= 0xff00 && cp <= 0xff60) || // Fullwidth Forms
       (cp >= 0xffe0 && cp <= 0xffe6) || // Fullwidth signs
       // Emoji / pictographs
+      (cp >= 0x1d300 && cp <= 0x1d356) || // Tai Xuan Jing Symbols
+      (cp >= 0x1d360 && cp <= 0x1d376) || // Counting Rod Numerals
+      cp == 0x1f004 ||                    // mahjong red dragon
+      cp == 0x1f0cf ||                    // joker
+      cp == 0x1f18e ||                    // squared AB
+      (cp >= 0x1f191 && cp <= 0x1f19a) || // squared CL .. squared VS
+      cp == 0x1f1ae ||                    // Tomobiki symbol
+      (cp >= 0x1f200 && cp <= 0x1f202) || // Enclosed Ideographic Supplement
+      (cp >= 0x1f210 && cp <= 0x1f23b) || // Enclosed Ideographic Supplement
+      (cp >= 0x1f240 && cp <= 0x1f248) || // Enclosed Ideographic Supplement
+      (cp >= 0x1f250 && cp <= 0x1f251) || // Enclosed Ideographic Supplement
+      (cp >= 0x1f260 && cp <= 0x1f265) || // Enclosed Ideographic Supplement
       (cp >= 0x1f300 && cp <= 0x1f64f) || // Misc Symbols, Emoticons
       (cp >= 0x1f680 && cp <= 0x1f6ff) || // Transport & Map
       (cp >= 0x1f700 && cp <= 0x1f77f) || // Alchemical
+      cp == 0x1f7da ||                    // black circle with white bar
+      (cp >= 0x1f7e0 && cp <= 0x1f7eb) || // large coloured circles and squares
+      cp == 0x1f7f0 ||                    // heavy equals sign
       (cp >= 0x1f900 && cp <= 0x1f9ff) || // Supplemental Symbols and Pictographs
       (cp >= 0x1fa70 && cp <= 0x1faff) || // Symbols and Pictographs Ext-A
       (cp >= 0x20000 && cp <= 0x2fffd) || // CJK Ideographs Extension B..F

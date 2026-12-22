@@ -34,6 +34,83 @@ class WCWidthSpec extends AnyFunSuite:
     assert(WCWidth.codePointWidth(0x1f680) == 2) // 🚀
   }
 
+  test("symbols and emoji that are wide in EastAsianWidth.txt are width 2") {
+    List("✅", "❌", "⚡", "⭐", "⌛", "🟠").foreach(s => assert(WCWidth.stringWidth(s) == 2, s))
+
+    // First and last code point of each range; the code points around it are not wide.
+    val ranges = List(
+      0x231a  -> 0x231b,
+      0x2329  -> 0x232a,
+      0x23e9  -> 0x23ec,
+      0x23f0  -> 0x23f0,
+      0x23f3  -> 0x23f3,
+      0x25fd  -> 0x25fe,
+      0x2614  -> 0x2615,
+      0x2630  -> 0x2637,
+      0x2648  -> 0x2653,
+      0x267f  -> 0x267f,
+      0x268a  -> 0x268f,
+      0x2693  -> 0x2693,
+      0x26a1  -> 0x26a1,
+      0x26aa  -> 0x26ab,
+      0x26bd  -> 0x26be,
+      0x26c4  -> 0x26c5,
+      0x26ce  -> 0x26ce,
+      0x26d4  -> 0x26d4,
+      0x26ea  -> 0x26ea,
+      0x26f2  -> 0x26f3,
+      0x26f5  -> 0x26f5,
+      0x26fa  -> 0x26fa,
+      0x26fd  -> 0x26fd,
+      0x2705  -> 0x2705,
+      0x270a  -> 0x270b,
+      0x2728  -> 0x2728,
+      0x274c  -> 0x274c,
+      0x274e  -> 0x274e,
+      0x2753  -> 0x2755,
+      0x2757  -> 0x2757,
+      0x2795  -> 0x2797,
+      0x27b0  -> 0x27b0,
+      0x27bf  -> 0x27bf,
+      0x2b1b  -> 0x2b1c,
+      0x2b50  -> 0x2b50,
+      0x2b55  -> 0x2b55,
+      0xfe10  -> 0xfe19,
+      0xfe54  -> 0xfe66,
+      0xfe68  -> 0xfe6b,
+      0x1d300 -> 0x1d356,
+      0x1d360 -> 0x1d376,
+      0x1f004 -> 0x1f004,
+      0x1f0cf -> 0x1f0cf,
+      0x1f18e -> 0x1f18e,
+      0x1f191 -> 0x1f19a,
+      0x1f1ae -> 0x1f1ae,
+      0x1f200 -> 0x1f202,
+      0x1f210 -> 0x1f23b,
+      0x1f240 -> 0x1f248,
+      0x1f250 -> 0x1f251,
+      0x1f260 -> 0x1f265,
+      0x1f7da -> 0x1f7da,
+      0x1f7e0 -> 0x1f7eb,
+      0x1f7f0 -> 0x1f7f0
+    )
+    ranges.foreach { (first, last) =>
+      assert(WCWidth.codePointWidth(first) == 2, first.toHexString)
+      assert(WCWidth.codePointWidth(last) == 2, last.toHexString)
+      assert(WCWidth.codePointWidth(first - 1) != 2, (first - 1).toHexString)
+      assert(WCWidth.codePointWidth(last + 1) != 2, (last + 1).toHexString)
+    }
+    // These touch another wide range.
+    List(0x4dc0, 0x4dff, 0xfe50, 0xfe52).foreach(cp => assert(WCWidth.codePointWidth(cp) == 2, cp.toHexString))
+    assert(WCWidth.codePointWidth(0xfe53) == 1)
+  }
+
+  test("narrow symbols drawn by the widgets stay width 1") {
+    val symbols = "▲▼▶◀●○◉✓✗☐☑★☆·…←↑→↓↳◐◓◑◒"
+    val blocks  = (0x2500 to 0x259f) ++ (0x2800 to 0x28ff) // box drawing, block elements, braille
+    (symbols.map(_.toInt) ++ blocks).foreach(cp => assert(WCWidth.codePointWidth(cp) == 1, cp.toHexString))
+  }
+
   test("combining marks and ZWJ are width 0") {
     assert(WCWidth.codePointWidth(0x0301) == 0) // combining acute accent
     assert(WCWidth.codePointWidth(0x200d) == 0) // ZWJ

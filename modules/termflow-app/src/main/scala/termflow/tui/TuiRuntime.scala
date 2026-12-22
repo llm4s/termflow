@@ -243,6 +243,19 @@ object TuiRuntime:
       var shouldRender                      = false
       var shouldExit                        = false
       var lastRenderAtNanos                 = 0L
+      // Class and stack trace of the previous frame's `view` failure, so a view that keeps failing is logged once.
+      var lastViewFailure: Option[(Class[?], Seq[StackTraceElement])] = None
+
+      def unexpected(e: Throwable): TermFlowError =
+        TermFlowError.Unexpected(unexpectedMessage(e), Some(e))
+
+      // Only called on the loop thread. A failed log write is ignored: the banner still shows.
+      def showError(err: TermFlowError): Unit =
+        err match
+          case TermFlowError.Unexpected(_, Some(cause)) => frameworkLog.error(cause): Unit
+          case _                                        => ()
+        pendingErr = Some(err)
+        shouldRender = true
 
       def processCommand(cmd: Cmd[Msg]): Unit =
         cmd match
@@ -250,8 +263,7 @@ object TuiRuntime:
             shouldExit = true
 
           case Cmd.TermFlowErrorCmd(err) =>
-            pendingErr = Some(err)
-            shouldRender = true
+            showError(err)
 
           case Cmd.NoCmd =>
             shouldRender = true
@@ -265,10 +277,7 @@ object TuiRuntime:
               val next: Tui[Model, Msg] = app.update(model, g, bus)
               model = next.model
               bus.publish(next.cmd)
-            catch
-              case NonFatal(e) =>
-                pendingErr = Some(TermFlowError.Unexpected(unexpectedMessage(e), Some(e)))
-                shouldRender = true
+            catch case NonFatal(e) => showError(unexpected(e))
 
           case Cmd.FCmd(task, toCmd, onEnqueue) =>
             task.onComplete:
@@ -278,12 +287,10 @@ object TuiRuntime:
                 // context and the app would stay stuck in its loading state.
                 val next =
                   try toCmd(result)
-                  catch
-                    case NonFatal(e) =>
-                      Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(unexpectedMessage(e), Some(e)))
+                  catch case NonFatal(e) => Cmd.TermFlowErrorCmd(unexpected(e))
                 bus.publish(next)
               case Failure(e) =>
-                bus.publish(Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(unexpectedMessage(e), Some(e))))
+                bus.publish(Cmd.TermFlowErrorCmd(unexpected(e)))
             onEnqueue match
               case Some(msg) => bus.publish(Cmd.GCmd(msg))
               case None      => bus.publish(Cmd.NoCmd)
@@ -335,10 +342,16 @@ object TuiRuntime:
             // back to an empty frame and surface the failure as an error
             // banner so the app stays alive.
             val frame: RootNode =
-              try app.view(model)
+              try
+                val root = app.view(model)
+                lastViewFailure = None
+                root
               catch
                 case NonFatal(e) =>
-                  pendingErr = Some(TermFlowError.Unexpected(unexpectedMessage(e), Some(e)))
+                  val failure = Some((e.getClass, e.getStackTrace.toSeq))
+                  if failure == lastViewFailure then pendingErr = Some(unexpected(e))
+                  else showError(unexpected(e))
+                  lastViewFailure = failure
                   RootNode(math.max(1, terminalBackend.width), math.max(1, terminalBackend.height), Nil, None)
             renderer.render(frame, pendingErr, terminalBackend, renderMetrics)
             pendingErr = None

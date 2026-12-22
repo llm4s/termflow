@@ -78,7 +78,8 @@ object SimpleANSIRenderer:
 
   /**
    * Format a [[TermFlowError]] as the short, single-line text shown in the
-   * runtime's error banner, without control characters. Public so apps that ship a custom
+   * runtime's error banner. Each run of line breaks or tabs becomes one space
+   * and other control characters are removed. Public so apps that ship a custom
    * [[TuiRenderer]] can match the default's wording.
    */
   def formatErrorBanner(err: TermFlowError): String =
@@ -89,7 +90,7 @@ object SimpleANSIRenderer:
       case TermFlowError.Validation(msg)     => s"Invalid input: $msg"
       case TermFlowError.CommandError(input) => s"Unrecognised command: $input"
       case TermFlowError.UnknownApp(name)    => s"Unknown app: $name"
-    WCWidth.stripControls(text)
+    WCWidth.stripControls(text.replaceAll("[\\t\\v]+", " "))
 
   /**
    * Return a copy of `frame` with the top row replaced by a red, bold

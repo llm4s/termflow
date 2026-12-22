@@ -129,7 +129,7 @@ object Sub:
       override def start(): Unit =
         lock.synchronized {
           if handle == null && active then
-            handle = clock.schedulePeriodic(millis, () => sink.publish(Cmd.GCmd[Msg](msg())))
+            handle = clock.schedulePeriodic(millis, () => sink.publishTick(Cmd.GCmd[Msg](msg())))
         }
 
       override def isActive: Boolean = active
@@ -361,6 +361,9 @@ trait EventSink[Msg]:
 
   /** Publish a command to be processed by the runtime loop. Thread-safe. */
   def publish(cmd: Cmd[Msg]): Unit
+
+  /** Publish a timer tick. Separate from [[publish]] so [[Devtools.wrap]] can drop ticks while paused. */
+  private[tui] def publishTick(cmd: Cmd[Msg]): Unit = publish(cmd)
 
 /**
  * Producer of events that can be started against a sink.

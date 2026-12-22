@@ -1,11 +1,21 @@
 package termflow.tui
 
 import org.scalatest.funsuite.AnyFunSuite
+import termflow.testkit.TestRuntimeCtx
 import termflow.testkit.TuiTestDriver
 import termflow.tui.Devtools.*
 import termflow.tui.KeyDecoder.InputKey
 import termflow.tui.Tui.tui
 import termflow.tui.TuiPrelude.*
+
+import java.io.Reader
+import java.io.StringReader
+import java.io.StringWriter
+import java.io.Writer
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import scala.concurrent.Future
 
 class DevtoolsWrapSpec extends AnyFunSuite:
 
@@ -67,7 +77,7 @@ class DevtoolsWrapSpec extends AnyFunSuite:
     assert(d.model.history.latest.get.model == 1)
     assert(d.model.history.latest.get.msg.contains(InnerMsg.Dec))
 
-  test("inner transitions while in Inspect mode are ignored"):
+  test("inner transitions do not run while in Inspect mode"):
     val d = driver()
     d.send(WrapMsg.Toggle)
     assert(d.model.mode == WrapMode.Inspect)
@@ -256,7 +266,7 @@ class DevtoolsWrapSpec extends AnyFunSuite:
     assert(d.model.history.size == 2)
     assert(d.model.history.latest.get.msg.contains(InnerMsg.Inc))
 
-  test("inner non-input sub ticks are discarded while in Inspect mode"):
+  test("inner non-input sub messages do not reach the inner app while in Inspect mode"):
     var captured: RecordingSub[InnerMsg] = null
     val wrapped                          = Devtools.wrap(timerInner(s => captured = s), toInputMsg = InnerMsg.Key.apply)
     val d                                = TuiTestDriver(wrapped, width = 20, height = 4)
@@ -294,3 +304,136 @@ class DevtoolsWrapSpec extends AnyFunSuite:
     // And the real ctx should have exactly one registered sub: the wrapper's own
     // Sub.InputKey. The inner's InputSub is captured-not-forwarded.
     assert(d.ctx.registeredSubs.size == 1)
+
+  // --- messages that arrive while paused ----------------------------------
+
+  enum LoadMsg:
+    case Load, Boom, Tick
+    case Loaded(n: Int)
+    case Key(k: InputKey)
+
+  /** Model is a log of applied messages, so tests can check what arrived and in which order. */
+  private class LoadingApp(onInit: RuntimeCtx[LoadMsg] => Unit = _ => ()) extends TuiApp[Vector[LoadMsg], LoadMsg]:
+    override def init(ctx: RuntimeCtx[LoadMsg]): Tui[Vector[LoadMsg], LoadMsg] =
+      onInit(ctx)
+      Vector.empty.tui
+    override def update(
+      m: Vector[LoadMsg],
+      msg: LoadMsg,
+      ctx: RuntimeCtx[LoadMsg]
+    ): Tui[Vector[LoadMsg], LoadMsg] =
+      msg match
+        case LoadMsg.Load => Tui(m :+ msg, Cmd.FCmd(Future.successful(7), n => Cmd.GCmd(LoadMsg.Loaded(n))))
+        case LoadMsg.Boom => throw new RuntimeException("boom")
+        case _            => (m :+ msg).tui
+    override def view(m: Vector[LoadMsg]): RootNode        = RootNode(10, 1, List.empty, None)
+    override def toMsg(input: PromptLine): Result[LoadMsg] = Right(LoadMsg.Load)
+
+  private def loadingDriver(
+    onInit: RuntimeCtx[LoadMsg] => Unit = _ => ()
+  ): TuiTestDriver[Wrapped[Vector[LoadMsg], LoadMsg], WrapMsg[LoadMsg]] =
+    val d = TuiTestDriver(Devtools.wrap(LoadingApp(onInit), toInputMsg = LoadMsg.Key.apply), width = 40, height = 12)
+    d.init()
+    d
+
+  private def drain(d: TuiTestDriver[?, WrapMsg[LoadMsg]]): Unit =
+    d.send(WrapMsg.KeyError(new RuntimeException("drain")))
+
+  test("an FCmd result that arrives while paused is applied on resume"):
+    val d = loadingDriver()
+    // Pause while the request is in flight: the pause is already queued when its result arrives.
+    d.ctx.publish(Cmd.GCmd(WrapMsg.Toggle))
+    d.send(WrapMsg.Inner(LoadMsg.Load))
+    assert(d.model.mode == WrapMode.Inspect)
+    assert(d.model.inner == Vector(LoadMsg.Load))
+    d.send(WrapMsg.Toggle)
+    assert(d.model.mode == WrapMode.Live)
+    assert(d.model.inner == Vector(LoadMsg.Load, LoadMsg.Loaded(7)))
+    assert(d.model.history.latest.get.msg.contains(LoadMsg.Loaded(7)))
+
+  test("messages held while paused are applied once, in order, without the panel's keys"):
+    val d = loadingDriver()
+    d.send(WrapMsg.Toggle)
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(1)))
+    d.send(WrapMsg.Key(InputKey.ArrowUp))
+    d.send(WrapMsg.Key(InputKey.Mouse(MouseEvent.Move(1, 1, KeyDecoder.Modifiers()))))
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(2)))
+    d.send(WrapMsg.Key(InputKey.Ctrl('G')))
+    assert(d.model.inner == Vector(LoadMsg.Loaded(1), LoadMsg.Loaded(2)))
+    d.send(WrapMsg.Toggle)
+    d.send(WrapMsg.Toggle)
+    assert(d.model.inner == Vector(LoadMsg.Loaded(1), LoadMsg.Loaded(2)))
+
+  test("rewinding applies held messages to the selected frame's model"):
+    val d = loadingDriver()
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(1)))
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(2)))
+    d.send(WrapMsg.Toggle)
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(3)))
+    d.send(WrapMsg.Key(InputKey.ArrowUp))
+    d.send(WrapMsg.Key(InputKey.Enter))
+    assert(d.model.mode == WrapMode.Live)
+    assert(d.model.inner == Vector(LoadMsg.Loaded(1), LoadMsg.Loaded(3)))
+    assert(d.model.history.frames.map(_.index) == Vector(0, 1, 2))
+
+  test("a held message that throws shows an error and does not block resuming"):
+    val d = loadingDriver()
+    d.send(WrapMsg.Toggle)
+    d.send(WrapMsg.Inner(LoadMsg.Boom))
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(1)))
+    d.send(WrapMsg.Toggle)
+    assert(d.model.mode == WrapMode.Live)
+    assert(d.model.inner == Vector(LoadMsg.Loaded(1)))
+    assert(d.observedErrors.size == 1)
+
+  test("Sub.Every ticks that fire while paused are not replayed"):
+    val fired = new AtomicInteger(0)
+    val ticks = new Semaphore(0)
+    val d = loadingDriver { ctx =>
+      Sub.Every(
+        1L,
+        () =>
+          fired.incrementAndGet(): Unit
+          ticks.release()
+          LoadMsg.Tick
+        ,
+        ctx
+      ): Unit
+    }
+    d.send(WrapMsg.Toggle)
+    val firedBeforePause = fired.get()
+    ticks.drainPermits(): Unit
+    assert(ticks.tryAcquire(20, 5, TimeUnit.SECONDS))
+    d.ctx.cancelSubs()
+    drain(d)
+    d.send(WrapMsg.Toggle)
+    assert(d.model.inner.size <= firedBeforePause)
+
+  test("messages published by a background source while paused are held up to a limit"):
+    var inner: RuntimeCtx[LoadMsg] = null
+    val d                          = loadingDriver(ctx => inner = ctx)
+    d.send(WrapMsg.Toggle)
+    (1 to 5000).foreach(n => inner.publish(Cmd.GCmd(LoadMsg.Loaded(n))))
+    drain(d)
+    d.send(WrapMsg.Inner(LoadMsg.Loaded(-1))) // a command result still gets through
+    d.send(WrapMsg.Toggle)
+    assert(d.model.inner == (1 to 1000).map(LoadMsg.Loaded(_)).toVector :+ LoadMsg.Loaded(-1))
+    inner.publish(Cmd.GCmd(LoadMsg.Loaded(0)))
+    drain(d)
+    assert(d.model.inner.last == LoadMsg.Loaded(0), "the limit applies only while paused")
+
+  // --- terminal ------------------------------------------------------------
+
+  test("the inner app sees the real terminal's capabilities"):
+    val real = Capabilities.default.copy(mouse = !Capabilities.default.mouse)
+    val terminal = new TerminalBackend:
+      override def reader: Reader             = new StringReader("")
+      override def writer: Writer             = new StringWriter()
+      override def width: Int                 = 40
+      override def height: Int                = 12
+      override def close(): Unit              = ()
+      override def capabilities: Capabilities = real
+    var seen: Option[Capabilities] = None
+    val app = Devtools.wrap(LoadingApp(ctx => seen = Some(ctx.terminal.capabilities)), toInputMsg = LoadMsg.Key.apply)
+    new TuiTestDriver(app, new TestRuntimeCtx[WrapMsg[LoadMsg]](terminal, TestRuntimeCtx.TestConfig)).init()
+    assert(seen.contains(real))

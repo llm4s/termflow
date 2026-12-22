@@ -5,7 +5,9 @@ import termflow.tui.KeyDecoder.InputKey
 import termflow.tui.KeyDecoder.Modifiers
 
 import java.io.Reader
+import java.util.concurrent.BlockingDeque
 import java.util.concurrent.BlockingQueue
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import scala.annotation.tailrec
@@ -41,29 +43,54 @@ object ConsoleKeyPressSource:
   /**
    * Top-level decoder: classifies a single byte as a printable, control,
    * standalone Escape, or the start of a CSI / SS3 sequence and dispatches
-   * to the appropriate sub-parser.
+   * to the appropriate sub-parser. Usually one key; two when an Escape press
+   * is followed at once by another event.
    */
-  private def processKey(c: Int, queueBridge: BlockingQueue[Integer]): InputKey =
-    if c != ESC then KeyDecoder.decode(c)
+  private def processKey(c: Int, queueBridge: BlockingDeque[Integer]): List[InputKey] =
+    if c != ESC then List(KeyDecoder.decode(c))
     else
       // Standalone ESC: 50 ms grace period to see if a sequence follows.
       val next: Integer = queueBridge.poll(standaloneEscapeMs, TimeUnit.MILLISECONDS)
       Option(next).map(_.intValue()) match
         case None =>
-          InputKey.Escape
+          List(InputKey.Escape)
         case Some(`EndOfStream`) =>
           queueBridge.put(EndOfStream)
-          InputKey.Escape
+          List(InputKey.Escape)
         case Some(b) if b == `[` =>
-          decodeCsi(queueBridge)
+          List(decodeCsi(queueBridge))
         case Some(b) if b == O =>
-          decodeSs3(queueBridge)
+          List(decodeSs3(queueBridge))
+        case Some(b) if b == ESC =>
+          decodeDoubleEscape(queueBridge)
         case Some(b) =>
           // ESC followed by any other byte is the conventional Alt+key
           // encoding (xterm "metaSendsEscape"). Wrap whatever the byte
           // decodes to with `alt = true`.
           val base = KeyDecoder.decode(b)
-          withMods(base, Modifiers(alt = true))
+          List(withMods(base, Modifiers(alt = true)))
+
+  /**
+   * After `ESC ESC`: some terminals send Alt+Up as `ESC ESC [ A`. Unless a
+   * CSI or SS3 sequence follows, the first ESC was an Escape press and the
+   * second is put back to be decoded on its own.
+   */
+  private def decodeDoubleEscape(queueBridge: BlockingDeque[Integer]): List[InputKey] =
+    val next: Integer = queueBridge.poll(standaloneEscapeMs, TimeUnit.MILLISECONDS)
+    Option(next).map(_.intValue()) match
+      case Some(b) if b == `[` => addAlt(decodeCsi(queueBridge))
+      case Some(b) if b == O   => addAlt(decodeSs3(queueBridge))
+      case other =>
+        other.foreach(b => queueBridge.putFirst(b))
+        queueBridge.putFirst(ESC)
+        List(InputKey.Escape)
+
+  /** Add Alt to a key; before anything that is not a key press, the ESC was an Escape press. */
+  private def addAlt(key: InputKey): List[InputKey] = key match
+    case InputKey.Modified(base, mods) => List(InputKey.Modified(base, mods.copy(alt = true)))
+    case InputKey.Escape | InputKey.NoOp | InputKey.Mouse(_) | InputKey.Paste(_) | InputKey.Unknown(_) =>
+      List(InputKey.Escape, key)
+    case _ => List(withMods(key, Modifiers(alt = true)))
 
   /**
    * Read a CSI body — parameter bytes (`0..9`, `;`) followed by a final
@@ -275,7 +302,7 @@ object ConsoleKeyPressSource:
 
   /** Create a `TerminalKeySource` from a reader. */
   def apply(reader: Reader): TerminalKeySource =
-    val bridge = new LinkedBlockingQueue[Integer]()
+    val bridge = new LinkedBlockingDeque[Integer]()
 
     @volatile var closed                       = false
     @volatile var readError: Option[Throwable] = None // set before EndOfStream is queued
@@ -322,8 +349,7 @@ object ConsoleKeyPressSource:
               inputReads.put(InputRead.End)
               loop(false)
             else
-              val key = processKey(c, bridge)
-              key match
+              processKey(c, bridge).foreach {
                 case InputKey.CharKey(ch) if Character.isHighSurrogate(ch) =>
                   // Buffer the high surrogate; emit it only if the next
                   // character is *not* a matching low surrogate.
@@ -339,6 +365,7 @@ object ConsoleKeyPressSource:
                 case other =>
                   flushPending()
                   inputReads.put(InputRead.Key(other))
+              }
               loop(true)
         loop(true)
       catch {

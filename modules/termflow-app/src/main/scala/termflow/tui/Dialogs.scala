@@ -220,15 +220,20 @@ object Dialogs:
    * @param maxVisible    Same value passed to [[listSelect]].
    */
   def listSelectLayout(itemsSize: Int, selectedIndex: Int, maxVisible: Int = 8): ListSelectLayout =
-    val visible = math.max(1, math.min(maxVisible, math.max(1, itemsSize)))
+    val (visible, anchor) = scrollWindow(itemsSize, selectedIndex, maxVisible)
+    ListSelectLayout(visible, anchor, ListSelectFirstRowOffset)
+
+  /** `(visible row count, index of the first visible row)`, keeping the selection near the middle. */
+  private def scrollWindow(size: Int, selectedIndex: Int, maxVisible: Int): (Int, Int) =
+    val visible = math.max(1, math.min(maxVisible, math.max(1, size)))
     val anchor =
-      if itemsSize == 0 then 0
+      if size == 0 then 0
       else
-        val sel    = math.max(0, math.min(itemsSize - 1, selectedIndex))
-        val maxTop = math.max(0, itemsSize - visible)
+        val sel    = math.max(0, math.min(size - 1, selectedIndex))
+        val maxTop = math.max(0, size - visible)
         val raw    = sel - visible / 2
         math.max(0, math.min(maxTop, raw))
-    ListSelectLayout(visible, anchor, ListSelectFirstRowOffset)
+    (visible, anchor)
 
   def listSelect[A](
     title: String,
@@ -440,14 +445,7 @@ object Dialogs:
     selectedIndex: Int,
     maxVisible: Int = 10
   ): FileDialogLayout =
-    val visible = math.max(1, math.min(maxVisible, math.max(1, entriesSize)))
-    val anchor =
-      if entriesSize == 0 then 0
-      else
-        val sel    = math.max(0, math.min(entriesSize - 1, selectedIndex))
-        val maxTop = math.max(0, entriesSize - visible)
-        val raw    = sel - visible / 2
-        math.max(0, math.min(maxTop, raw))
+    val (visible, anchor) = scrollWindow(entriesSize, selectedIndex, maxVisible)
     FileDialogLayout(visible, anchor, FileDialogFirstRowOffset)
 
   /**

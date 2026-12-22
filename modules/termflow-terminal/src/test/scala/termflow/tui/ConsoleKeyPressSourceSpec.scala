@@ -11,6 +11,8 @@ import termflow.tui.KeyDecoder.InputKey
 
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.io.PipedReader
+import java.io.PipedWriter
 import java.io.Reader
 import java.io.StringReader
 import java.util.concurrent.CountDownLatch
@@ -380,6 +382,67 @@ class ConsoleKeyPressSourceSpec extends AnyFunSuite:
     assertReadsThenFails("\u001bO", InputKey.Escape)
     assertReadsThenFails("\u001b[1;", InputKey.Unknown("CSI 1;"))
     assertReadsThenFails("\u001b[200~hi\u001b[20", InputKey.Paste("hi\u001b[20"))
+
+  // ---- ESC-prefixed Alt keys (ESC ESC [ A) ----
+
+  private val Alt = KeyDecoder.Modifiers(alt = true)
+
+  private def assertReads(input: String, expected: InputKey*): Unit =
+    val source = ConsoleKeyPressSource(new StringReader(input))
+    try
+      expected.foreach(key => assert(nextRead(source) == Key(key)))
+      assert(nextRead(source) == InputRead.End)
+    finally
+      assert(source.close().isSuccess)
+      ()
+
+  test("ESC before a CSI, CSI-tilde or SS3 key adds Alt"):
+    assertReads("\u001b\u001b[Ax", InputKey.Modified(InputKey.ArrowUp, Alt), InputKey.CharKey('x'))
+    assertReads("\u001b\u001b[5~x", InputKey.Modified(InputKey.PageUp, Alt), InputKey.CharKey('x'))
+    assertReads("\u001b\u001bOPx", InputKey.Modified(InputKey.F1, Alt), InputKey.CharKey('x'))
+
+  test("ESC before a key with modifiers adds Alt to them"):
+    assertReads("\u001b\u001b[1;2A", InputKey.Modified(InputKey.ArrowUp, Alt.copy(shift = true)))
+    assertReads("\u001b\u001b[3;5~", InputKey.Modified(InputKey.Delete, Alt.copy(ctrl = true)))
+
+  test("Escape pressed just before a paste or a mouse event delivers both"):
+    assertReads("\u001b\u001b[200~hi\u001b[201~x", InputKey.Escape, InputKey.Paste("hi"), InputKey.CharKey('x'))
+    assertReads(
+      "\u001b\u001b[<0;7;3Mx",
+      InputKey.Escape,
+      InputKey.Mouse(MouseEvent.Press(MouseButton.Left, 7, 3, KeyDecoder.Modifiers())),
+      InputKey.CharKey('x')
+    )
+
+  test("a double press of Escape is delivered as two Escapes"):
+    assertReads("\u001b\u001b", InputKey.Escape, InputKey.Escape)
+    // The same with the stream still open, so the decoder has to time out.
+    val open   = new PipedWriter()
+    val source = ConsoleKeyPressSource(new PipedReader(open))
+    try
+      open.write("\u001b\u001b")
+      open.flush()
+      assert(nextRead(source) == Key(InputKey.Escape))
+      assert(nextRead(source) == Key(InputKey.Escape))
+    finally
+      assert(source.close().isSuccess)
+      ()
+
+  test("ESC ESC before an ordinary key is Escape, then Alt+key"):
+    assertReads("\u001b\u001ba", InputKey.Escape, InputKey.Modified(InputKey.CharKey('a'), Alt))
+
+  test("a long run of ESC keeps every Escape and the key after it"):
+    val run = 20000
+    assertReads(
+      "\u001b" * run + "[Ax",
+      Seq.fill(run - 2)(InputKey.Escape) ++ Seq(InputKey.Modified(InputKey.ArrowUp, Alt), InputKey.CharKey('x'))*
+    )
+
+  test("a read error after ESC ESC is still delivered"):
+    assertReadsThenFails("\u001b\u001b", InputKey.Escape, InputKey.Escape)
+    assertReadsThenFails("\u001b\u001bO", InputKey.Escape, InputKey.Escape)
+    assertReadsThenFails("\u001b\u001b[1;", InputKey.Escape, InputKey.Unknown("CSI 1;"))
+    assertReadsThenFails("\u001b\u001b[200~hi", InputKey.Escape, InputKey.Paste("hi"))
 
   test("a read error caused by close is silent"):
     val error   = new InterruptedIOException("closed")

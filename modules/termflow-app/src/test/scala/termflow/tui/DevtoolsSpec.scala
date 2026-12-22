@@ -156,6 +156,15 @@ class DevtoolsSpec extends AnyFunSuite:
     // Truncation marker '…' should appear for both columns.
     assert(r.contains("…"))
 
+  test("toReport aligns columns by display width"):
+    val h = Devtools.History
+      .empty[String, String](capacity = 4)
+      .record("inc", "m", atMillis = 0L)
+      .record("增加", "m", atMillis = 0L)
+      .record("中" * 40, "m", atMillis = 0L)
+    val columns = h.toReport.linesIterator.drop(1).map(l => WCWidth.stringWidth(l.take(l.lastIndexOf('|')))).toSet
+    assert(columns.size == 1, h.toReport)
+
   // --- immutability ---------------------------------------------------------
 
   test("transitions never mutate the receiver"):

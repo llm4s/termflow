@@ -41,3 +41,8 @@ class ButtonSpec extends AnyFunSuite:
     assert(placed.size == 2)
     assert(placed(0).x.value == 1)
     assert(placed(1).x.value == 7) // "[ A ]" is 5 wide, + 1 gap, so next at 7
+
+  test("Button.width counts display cells for wide labels"):
+    assert(Button.width("保存") == 8)
+    assert(Button.width("🎉") == 6)
+    assert(Layout.row(gap = 0)(Button("保存")).measure == (8, 1))

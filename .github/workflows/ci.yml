@@ -16,6 +16,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # usually under 5; sbt has hung while waiting for a test JVM
     permissions:
       contents: read
 

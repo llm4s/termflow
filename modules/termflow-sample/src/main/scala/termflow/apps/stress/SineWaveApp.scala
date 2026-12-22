@@ -131,7 +131,7 @@ object SineWaveApp:
         }
 
       val statusLine   = f"status=${m.status}  step=${m.step}%.2f"
-      val fittedStatus = if statusLine.length <= innerWidth then statusLine else statusLine.take(innerWidth)
+      val fittedStatus = WCWidth.clipToCells(statusLine, innerWidth)
 
       RootNode(
         width = width,

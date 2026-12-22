@@ -5,8 +5,11 @@ import pureconfig.ConfigSource
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.PosixFilePermissions
 import scala.util.Try
 
 opaque type LogPath = Path
@@ -28,6 +31,18 @@ object LogPath:
           StandardOpenOption.CREATE,
           StandardOpenOption.APPEND
         ): Unit
+
+    /**
+     * Move a file larger than `maxBytes` to `<name>.1`, replacing the earlier one, and start an empty file with the
+     * same permissions. Leaves anything but a plain file alone: a device, a pipe or a symbolic link (`/dev/stderr`
+     * is one).
+     */
+    private[tui] def rotateAbove(maxBytes: Long): Try[Unit] =
+      Try:
+        if Files.isRegularFile(logPath, LinkOption.NOFOLLOW_LINKS) && Files.size(logPath) > maxBytes then
+          val permissions = Try(Files.getPosixFilePermissions(logPath))
+          Files.move(logPath, logPath.resolveSibling(s"${logPath.getFileName}.1"), StandardCopyOption.REPLACE_EXISTING)
+          permissions.foreach(p => Files.createFile(logPath, PosixFilePermissions.asFileAttribute(p)))
 
     private def parentOption: Option[Path] =
       Option(logPath.getParent)

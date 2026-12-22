@@ -1,11 +1,13 @@
 package termflow.tui
 
+import org.jline.terminal.Attributes.LocalFlag
 import org.jline.terminal.Terminal
 import org.jline.terminal.TerminalBuilder
 
 import java.io.InputStreamReader
 import java.io.Reader
 import java.io.Writer
+import java.util.concurrent.CopyOnWriteArrayList
 import scala.jdk.CollectionConverters.*
 
 /** Basic read-only terminal information. */
@@ -51,8 +53,9 @@ trait TerminalBackend extends TerminalInfo:
   /**
    * Show a desktop notification (iTerm2 / kitty / VTE) or fall back to BEL.
    *
-   * The body is interpreted as plain text. Carets, semicolons, and ESC bytes
-   * inside `title` / `body` are stripped to avoid breaking the OSC sequence.
+   * The body is interpreted as plain text. Control characters
+   * inside `title` / `body` (ESC included) are stripped to avoid breaking the
+   * OSC sequence; everything else, semicolons included, is kept.
    *
    * No-ops when [[Capabilities.notifications]] is `Disabled`.
    */
@@ -75,10 +78,18 @@ trait TerminalBackend extends TerminalInfo:
    *
    * The listener is invoked from a backend-internal thread (e.g. the JVM
    * signal-dispatch thread) and should be cheap and non-blocking.
+   *
+   * The runtime registers a listener of its own, so a backend should keep
+   * every listener rather than only the last one.
    */
   def onResize(listener: () => Unit): Option[() => Unit] = None
 
-/** Default JLine-backed terminal implementation. */
+/**
+ * Default JLine-backed terminal implementation.
+ *
+ * `Ctrl+C`, `Ctrl+Z` and `Ctrl+\` arrive through [[reader]] as ordinary keys
+ * rather than raising signals, so the app must handle `Ctrl('C')` itself.
+ */
 final class JLineTerminalBackend extends TerminalBackend:
   private val terminal: Terminal =
     TerminalBuilder
@@ -88,7 +99,10 @@ final class JLineTerminalBackend extends TerminalBackend:
       .build()
 
   // Enter raw mode once; Sub / ConsoleKeyPressSource will read from this input stream.
-  terminal.enterRawMode()
+  JLineTerminalBackend.enterRawMode(terminal)
+
+  // JLine's default SIGINT action kills the JVM without running shutdown hooks.
+  terminal.handle(Terminal.Signal.INT, _ => sys.exit(130))
 
   private val input = terminal.input()
 
@@ -104,22 +118,43 @@ final class JLineTerminalBackend extends TerminalBackend:
   override val capabilities: Capabilities =
     Capabilities.detect(System.getenv().asScala.toMap)
 
+  private val resizeSignal = new JLineTerminalBackend.ResizeSignal(terminal)
+
   /**
    * Hook into JLine's SIGWINCH delivery. JLine raises `Terminal.Signal.WINCH`
    * when the underlying tty resizes (or, on Windows, when its emulator reports
    * a console-buffer change). The listener is invoked on JLine's signal
-   * dispatch path; we adapt it through a JLine `Terminal.SignalHandler` and
-   * return the previous handler so callers can restore it on unregister.
+   * dispatch path.
    */
   override def onResize(listener: () => Unit): Option[() => Unit] =
-    val handler = new Terminal.SignalHandler:
-      override def handle(signal: Terminal.Signal): Unit =
-        try listener()
-        catch { case _: Throwable => () }
-    val previous = terminal.handle(Terminal.Signal.WINCH, handler)
-    Some { () =>
-      terminal.handle(Terminal.Signal.WINCH, previous); ()
-    }
+    Some(resizeSignal.listen(listener))
 
   override def close(): Unit =
     terminal.close()
+
+private[tui] object JLineTerminalBackend:
+
+  /** Shares the single handler JLine keeps per signal between any number of listeners. */
+  final class ResizeSignal(terminal: Terminal):
+    private val listeners = new CopyOnWriteArrayList[() => Unit]()
+
+    terminal.handle(
+      Terminal.Signal.WINCH,
+      _ =>
+        listeners.forEach { listener =>
+          try listener()
+          catch { case _: Throwable => () }
+        }
+    )
+
+    /** Add `listener` and return the function that removes it. */
+    def listen(listener: () => Unit): () => Unit =
+      listeners.add(listener)
+      () => listeners.remove(listener): Unit
+
+  /** JLine's raw mode leaves ISIG on, which would turn `Ctrl+C` into SIGINT instead of a key. */
+  def enterRawMode(terminal: Terminal): Unit =
+    terminal.enterRawMode()
+    val attributes = terminal.getAttributes
+    attributes.setLocalFlag(LocalFlag.ISIG, false)
+    terminal.setAttributes(attributes)

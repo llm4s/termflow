@@ -30,13 +30,14 @@ the bottom.
 ## Pattern at a glance
 
 1. Hold an append-only `Vector[String]` buffer (or richer line records),
-   plus a `scrollOffset: Int` and an `autoTail: Boolean` flag.
+   plus a `scrollOffset: Int` counted up from the newest row. Offset `0`
+   is the live tail, so that is what "auto-tail" means.
 2. As new output arrives (streamed tokens, completed lines, agent
-   events): append to the buffer, bound it, and — if `autoTail` is on —
-   clamp `scrollOffset` to the live tail.
-3. Arrow keys / PageUp / PageDown / mouse wheel adjust `scrollOffset`
-   and turn `autoTail` off if the user moves up.
-4. `End` (or scrolling back to the bottom) re-enables `autoTail`.
+   events): append to the buffer and bound it. If the user has scrolled
+   up, add the new rows to `scrollOffset` so the text stays put.
+3. Arrow keys / PageUp / PageDown / mouse wheel adjust `scrollOffset`,
+   which leaves the tail if the user moves up.
+4. `End` (or scrolling back to the bottom) returns to offset `0`.
 5. Render through `Layout.Border` so the prompt row stays pinned even
    as the terminal resizes.
 
@@ -50,10 +51,10 @@ final case class Model(
   width:        Int,
   height:       Int,
   buffer:       Vector[String],
-  scrollOffset: Int,            // display lines from the tail
-  autoTail:     Boolean,        // pinned to the bottom
+  scrollOffset: Int,            // display rows up from the tail
   prompt:       Prompt.State
-)
+):
+  def autoTail: Boolean = scrollOffset == 0   // pinned to the bottom
 
 enum Msg:
   case OutputLine(text: String)
@@ -86,10 +87,11 @@ def clampedScroll(m: Model, candidate: Int): Int =
   math.max(0, math.min(maxScroll(m), candidate))
 
 def appendLine(m: Model, line: String): Model =
-  val nextBuf  = (m.buffer :+ line).takeRight(MaxHistory)
-  val nextMax  = widgets.LogView.maxScroll(nextBuf, m.width, transcriptHeight(m), wrap = true)
-  val nextScr  = if m.autoTail then nextMax else math.min(m.scrollOffset, nextMax)
-  m.copy(buffer = nextBuf, scrollOffset = nextScr)
+  val next = m.copy(buffer = (m.buffer :+ line).takeRight(MaxHistory))
+  if m.autoTail then next
+  else
+    val added = widgets.LogView.displayLineCount(Seq(line), m.width, wrap = true)
+    next.copy(scrollOffset = clampedScroll(next, m.scrollOffset + added))
 ```
 
 `takeRight(MaxHistory)` is what bounds the retained transcript — pick a
@@ -104,13 +106,11 @@ def update(m: Model, msg: Msg, ctx: RuntimeCtx[Msg]): Tui[Model, Msg] = msg matc
     appendLine(m, text).tui
 
   case Msg.ScrollBy(delta) =>
-    val mx     = maxScroll(m)
-    val next   = math.max(0, math.min(mx, m.scrollOffset + delta))
-    val tail   = next == 0   // 0 == pinned to live tail
-    m.copy(scrollOffset = next, autoTail = tail).tui
+    // Negative delta = older text, and the offset grows towards older text.
+    m.copy(scrollOffset = clampedScroll(m, m.scrollOffset - delta)).tui
 
   case Msg.ScrollToEnd =>
-    m.copy(scrollOffset = 0, autoTail = true).tui
+    m.copy(scrollOffset = 0).tui
 
   case Msg.Submit(text) =>
     appendLine(m, s"> $text").tui   // and kick whatever runs the work
@@ -120,11 +120,8 @@ def update(m: Model, msg: Msg, ctx: RuntimeCtx[Msg]): Tui[Model, Msg] = msg matc
 ```
 
 The "auto-tail toggles off when you scroll up, back on when you reach
-the bottom" rule lives entirely inside `Msg.ScrollBy`. No flag-setting
-ceremony elsewhere.
-
-`scrollOffset = 0` is the canonical "pinned to live tail" position —
-that's the convention `LogView` uses.
+the bottom" rule needs no flag: `scrollOffset = 0` is the "pinned to
+live tail" position, the convention `LogView` uses.
 
 ## Wiring keys
 

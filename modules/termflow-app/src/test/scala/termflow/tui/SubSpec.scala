@@ -2,6 +2,8 @@ package termflow.tui
 
 import org.scalatest.funsuite.AnyFunSuite
 
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.Reader
 import java.io.StringReader
 import java.io.StringWriter
@@ -156,9 +158,7 @@ class SubSpec extends AnyFunSuite:
 
     assert(started.await(1, TimeUnit.SECONDS))
     try sub.cancel()
-    catch {
-      case e: Throwable => fail(s"cancel should not throw, but got: ${e.getMessage}")
-    }
+    catch case e: Throwable => fail(s"cancel should not throw, but got: ${e.getMessage}")
     assert(!sub.isActive)
 
   test("InputKeyFromSource stops quietly on End"):
@@ -416,6 +416,36 @@ class SubSpec extends AnyFunSuite:
     sub.cancel()
     assert(reader.reads.get() == 0)
     assert(reader.closes.get() == 1)
+
+  test("InputKeyWithReader calls onError exactly once for a read error"):
+    val reader = new CountingReader("a"):
+      override def read(cbuf: Array[Char], off: Int, len: Int): Int =
+        val n = super.read(cbuf, off, len)
+        if n == -1 then throw new IOException("terminal lost") else n
+    val sink = new TestSink[String]
+    val sub  = Sub.InputKeyWithReader[String](k => s"key:$k", e => s"err:${e.getMessage}", sink, reader)
+    try
+      // The sub goes inactive on the End that follows the failure.
+      val deadline = System.currentTimeMillis() + 5000
+      while sub.isActive && System.currentTimeMillis() < deadline do Thread.sleep(10)
+      assert(!sub.isActive)
+      assert(sink.messages == List(Cmd.GCmd("key:CharKey(a)"), Cmd.GCmd("err:terminal lost")))
+    finally sub.cancel()
+
+  test("InputKeyWithReader does not call onError when cancel interrupts the read"):
+    val reading = new CountDownLatch(1)
+    val reader = new CountingReader:
+      override def read(cbuf: Array[Char], off: Int, len: Int): Int =
+        reading.countDown()
+        try
+          new CountDownLatch(1).await()
+          -1
+        catch case _: InterruptedException => throw new InterruptedIOException("closed")
+    val sink = new TestSink[String]
+    val sub  = Sub.InputKeyWithReader[String](k => s"key:$k", e => s"err:$e", sink, reader)
+    assert(reading.await(5, TimeUnit.SECONDS))
+    sub.cancel()
+    assert(sink.messages.isEmpty)
 
   test("Sub.TerminalResize stays dormant until start()"):
     val terminal = new MutableTerminal(80, 24)

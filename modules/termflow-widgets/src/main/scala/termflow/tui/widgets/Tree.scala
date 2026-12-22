@@ -20,9 +20,7 @@ import termflow.tui.*
  *   - **Markers.** Internal nodes (those with children) get a `+`
  *     (collapsed, "click to open") or `-` (expanded, "click to
  *     collapse") glyph, three columns wide (`[+] ` / `[-] `). Leaves
- *     get four spaces of leading padding. The `unicode` flag is kept
- *     for backwards compatibility but no longer changes the glyph
- *     since `+` / `-` are already ASCII.
+ *     get four spaces of leading padding.
  *   - **Selection.** The row at `selectedIndex` (an index into the
  *     *visible* row list) is highlighted in the theme's primary slot,
  *     bolded.
@@ -104,13 +102,6 @@ object Tree:
     roots.foreach(walk(_, 0))
     builder.result()
 
-  // Marker glyphs. `[+] ` for collapsed, `[-] ` for expanded —
-  // unambiguous click targets that survive any font / locale combo.
-  // Leaves get four spaces so the label column lines up across rows.
-  private val expandedGlyph  = "[-] "
-  private val collapsedGlyph = "[+] "
-  private val leafGlyph      = "    "
-
   /**
    * Render the tree as a list of `TextNode`s.
    *
@@ -121,8 +112,6 @@ object Tree:
    * @param render        Label for a node.
    * @param at            Top-left cell of the first row.
    * @param indentWidth   Cells added per depth level (default 2).
-   * @param unicode       Whether to emit Unicode chevrons or ASCII
-   *                      `v ` / `> ` fallbacks.
    */
   def apply[A, Id](
     roots: Vector[A],
@@ -130,8 +119,7 @@ object Tree:
     selectedIndex: Int,
     render: A => String,
     at: Coord = Coord(XCoord(1), YCoord(1)),
-    indentWidth: Int = 2,
-    unicode: Boolean = true
+    indentWidth: Int = 2
   )(using c: Children[A, Id], theme: Theme): List[VNode] =
     val rows = visibleRows(roots, expanded)
     rows.zipWithIndex.toList.map { case (row, i) =>
@@ -141,26 +129,23 @@ object Tree:
         else Style(fg = theme.foreground)
       val pad = " " * (row.depth * indentWidth)
       val marker =
-        if !row.hasChildren then leafFor(unicode)
-        else if row.expanded then expandedFor(unicode)
-        else collapsedFor(unicode)
+        if !row.hasChildren then leafFor()
+        else if row.expanded then expandedFor()
+        else collapsedFor()
       TextNode(at.x, at.y + i, List(Text(s"$pad$marker${render(row.node)}", style)))
     }
 
+  // `[+] ` / `[-] ` are unambiguous click targets that survive any font / locale
+  // combo. Leaves get four spaces so the label column lines up across rows.
+
   /** Marker glyph for an expanded internal node. */
-  def expandedFor(unicode: Boolean = true): String =
-    val _ = unicode // glyphs are now ASCII-only; param kept for source compat
-    expandedGlyph
+  def expandedFor(): String = "[-] "
 
   /** Marker glyph for a collapsed internal node. */
-  def collapsedFor(unicode: Boolean = true): String =
-    val _ = unicode
-    collapsedGlyph
+  def collapsedFor(): String = "[+] "
 
   /** Padding used in place of a marker for leaf nodes. */
-  def leafFor(unicode: Boolean = true): String =
-    val _ = unicode
-    leafGlyph
+  def leafFor(): String = "    "
 
   /**
    * Region of a tree row a click landed in. Apps map a
@@ -206,7 +191,7 @@ object Tree:
       val rowLeft     = at.x.value
       val pad         = r.depth * indentWidth
       val markerLeft  = rowLeft + pad
-      val markerLen   = if r.hasChildren then expandedGlyph.length else leafGlyph.length
+      val markerLen   = if r.hasChildren then expandedFor().length else leafFor().length
       val markerRight = markerLeft + markerLen - 1
       val labelLeft   = markerLeft + markerLen
       val labelRight  = labelLeft + math.max(0, labelLength) - 1
@@ -215,5 +200,5 @@ object Tree:
       else None
 
   /** Cell width of a tree row at `depth` carrying the given label. */
-  def rowWidth(label: String, depth: Int, indentWidth: Int = 2, unicode: Boolean = true): Int =
-    depth * indentWidth + leafFor(unicode).length + label.length
+  def rowWidth(label: String, depth: Int, indentWidth: Int = 2): Int =
+    depth * indentWidth + leafFor().length + WCWidth.stringWidth(label)

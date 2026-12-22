@@ -68,3 +68,8 @@ class CheckBoxSpec extends AnyFunSuite:
         assert(y.value == 5)
       case other => fail(s"unexpected node: $other")
   }
+
+  test("CheckBox.width counts display cells for wide labels") {
+    assert(CheckBox.width("中文") == WCWidth.stringWidth(textOf(CheckBox("中文", checked = true))))
+    assert(CheckBox.width("🎉", unicode = false) == 6)
+  }

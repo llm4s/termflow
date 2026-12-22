@@ -57,7 +57,8 @@ enum NotificationKind:
  *                       [[Style.strikethrough]], [[Style.blink]]). When false,
  *                       the renderer strips these codes and emits only the
  *                       universally-supported [[Style.bold]] /
- *                       [[Style.underline]] attributes.
+ *                       [[Style.underline]] attributes. A reversed cell then
+ *                       gets swapped colours, or an underline without colour.
  * @param bracketedPaste True if the terminal is expected to honour xterm
  *                       bracketed-paste mode (`CSI ?2004h`). When false the
  *                       runtime does not enable the mode at startup and the

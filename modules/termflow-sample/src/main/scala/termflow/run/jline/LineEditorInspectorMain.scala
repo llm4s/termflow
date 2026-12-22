@@ -30,14 +30,14 @@ object LineEditorInspectorMain:
           moveTo(1, 1)
           println("LineEditor Inspector – error reading key")
           println(s"Error: ${e.getMessage}")
-          println("Press Escape to exit.")
+          println("Press Escape or Ctrl+C to exit.")
 
         case InputRead.End =>
           running = false
 
         case InputRead.Key(key) =>
           key match
-            case KeyDecoder.InputKey.Escape =>
+            case KeyDecoder.InputKey.Escape | KeyDecoder.InputKey.Ctrl('C') =>
               running = false
 
             case other =>

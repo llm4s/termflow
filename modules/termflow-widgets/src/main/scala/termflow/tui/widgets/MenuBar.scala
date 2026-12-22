@@ -67,9 +67,7 @@ object MenuBar:
    *   - `←` / `→`        — move cursor between menu titles (or close
    *                        the open menu and move to the next/prev one)
    *   - `↑` / `↓`        — when a menu is open, move the item cursor;
-   *                        when collapsed, opens the cursor menu (↓)
-   *                        or the previous menu (↑) — symmetry with
-   *                        most modal UIs.
+   *                        when collapsed, both open the cursor menu.
    *   - `Enter` / Space  — open the cursor menu, or pick the cursor
    *                        item when a menu is open.
    *   - `Esc`            — close the open menu (or no-op when bar is
@@ -81,25 +79,16 @@ object MenuBar:
     else
       import KeyDecoder.InputKey.*
       key match
-        case ArrowLeft =>
-          // Open menu: close + move cursor left + reopen for symmetry.
-          val nextIdx = (state.cursor - 1 + state.menus.size) % state.menus.size
-          val nextOpen =
-            if state.openIdx.isDefined then Some(nextIdx) else None
-          KeyResult(state.copy(cursor = nextIdx, openIdx = nextOpen), None)
-
-        case ArrowRight =>
-          val nextIdx = (state.cursor + 1) % state.menus.size
-          val nextOpen =
-            if state.openIdx.isDefined then Some(nextIdx) else None
-          KeyResult(state.copy(cursor = nextIdx, openIdx = nextOpen), None)
+        case ArrowLeft  => KeyResult(moveMenu(state, -1), None)
+        case ArrowRight => KeyResult(moveMenu(state, 1), None)
 
         case ArrowDown =>
           state.openMenu match
             case Some(menu) if menu.items.nonEmpty =>
               val nextItem = (state.cursor + 1) % menu.items.size
               KeyResult(state.copy(cursor = nextItem), None)
-            case _ =>
+            case Some(_) => KeyResult(state, None) // no items: stay on the open menu
+            case None    =>
               // Collapsed: open the menu under cursor at item 0.
               KeyResult(state.copy(openIdx = Some(state.cursor), cursor = 0), None)
 
@@ -108,7 +97,8 @@ object MenuBar:
             case Some(menu) if menu.items.nonEmpty =>
               val nextItem = (state.cursor - 1 + menu.items.size) % menu.items.size
               KeyResult(state.copy(cursor = nextItem), None)
-            case _ =>
+            case Some(_) => KeyResult(state, None) // no items: stay on the open menu
+            case None =>
               KeyResult(state.copy(openIdx = Some(state.cursor), cursor = 0), None)
 
         case Enter | CharKey(' ') =>
@@ -118,7 +108,8 @@ object MenuBar:
                 state.copy(openIdx = None, cursor = state.openIdx.getOrElse(0)),
                 Some((state.openIdx.get, state.cursor))
               )
-            case _ =>
+            case Some(_) => KeyResult(state, None) // no items: stay on the open menu
+            case None =>
               KeyResult(state.copy(openIdx = Some(state.cursor), cursor = 0), None)
 
         case Escape =>
@@ -127,6 +118,12 @@ object MenuBar:
           else KeyResult(state, None)
 
         case _ => KeyResult(state, None)
+
+  /** Step `delta` menus sideways (wrapping). An open menu moves with it, starting at item 0. */
+  private def moveMenu(state: State, delta: Int): State =
+    val next = (state.openIdx.getOrElse(state.cursor) + delta + state.menus.size) % state.menus.size
+    if state.openIdx.isDefined then state.copy(openIdx = Some(next), cursor = 0)
+    else state.copy(cursor = next)
 
   /**
    * Render the bar (and the open dropdown, if any).
@@ -167,7 +164,7 @@ object MenuBar:
           val style =
             if sel then Style(fg = theme.background, bg = theme.primary, bold = true)
             else Style(fg = theme.foreground)
-          val padded = fitToCells(item, dropdownInnerWidth(menu))
+          val padded = WCWidth.fitToCells(item, dropdownInnerWidth(menu))
           TextNode(at.x + (left - 1), at.y + (1 + j), List(Text(padded, style)))
         }
         barNode :: itemNodes
@@ -237,25 +234,3 @@ object MenuBar:
       col += cellWidth + 1 // + separator
       i += 1
     None
-
-  /** Longest prefix of `s` whose display width is at most `maxCells`. */
-  private def clipToCells(s: String, maxCells: Int): String =
-    if maxCells <= 0 then ""
-    else
-      val sb = new StringBuilder
-      var w  = 0
-      var i  = 0
-      while i < s.length do
-        val cp = s.codePointAt(i)
-        val cw = math.max(0, WCWidth.codePointWidth(cp))
-        if w + cw > maxCells then return sb.toString
-        sb.append(s.substring(i, i + java.lang.Character.charCount(cp)))
-        w += cw
-        i += java.lang.Character.charCount(cp)
-      sb.toString
-
-  /** Clip `s` to `cells` display cells, then right-pad with spaces to fill. */
-  private def fitToCells(s: String, cells: Int): String =
-    val clipped = clipToCells(s, cells)
-    val w       = WCWidth.stringWidth(clipped)
-    if w >= cells then clipped else clipped + " " * (cells - w)

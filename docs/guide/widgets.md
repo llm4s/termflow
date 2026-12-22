@@ -51,7 +51,8 @@ Placeholder text renders dim+italic until the user types.
 ### MultiLineInput
 
 Multi-line editor. Cursor row uses reverse-video (TextField-style) so
-it embeds cleanly in any layout. Tab inserts a literal `\t`.
+it embeds cleanly in any layout. Tab inserts a literal `\t`, drawn as
+four spaces.
 Grapheme-aware navigation across all four arrows, Backspace, Delete.
 
 ```scala
@@ -182,8 +183,11 @@ val node = widgets.LogView(
 )
 ```
 
-Use `LogView.maxScroll(lines, width, height, wrap)` when the user
-scrolls so you clamp the offset correctly.
+`scrollOffset` counts display rows up from the newest one: `0` shows
+the tail, and `LogView.maxScroll(lines, width, height, wrap)`, the
+oldest text. Clamp the offset to that range when the user scrolls.
+`LogView.scrollDelta` is negative for a wheel turned up, so subtract it
+from the offset.
 
 For a Claude-Code / Cursor-style transcript with a fixed bottom prompt
 and auto-tail behaviour, see the [rolling console

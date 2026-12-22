@@ -2,6 +2,10 @@ package termflow.tui
 
 import termflow.tui.Tui.tui
 
+import java.util.concurrent.atomic.AtomicInteger
+import scala.collection.mutable
+import scala.util.control.NonFatal
+
 /**
  * In-memory recording primitives for time-travel debugging of TermFlow apps.
  *
@@ -55,6 +59,9 @@ import termflow.tui.Tui.tui
  * }}}
  */
 object Devtools:
+
+  /** Most messages from `ctx.publish` that [[wrap]] keeps during one pause. */
+  private val MaxPublishedWhilePaused = 1000
 
   /** Wall-clock timestamp from `System.currentTimeMillis`. */
   def now(): Long = System.currentTimeMillis()
@@ -184,14 +191,14 @@ object Devtools:
           val rel = f.timestampMillis - base
           val msg = f.msg.fold("(initial)")(_.toString)
           sb.append(
-            f"  #${f.index}%4d | t=+${rel}%5dms | ${truncate(msg, 32)}%-32s | ${truncate(f.model.toString, 60)}\n"
+            f"  #${f.index}%4d | t=+${rel}%5dms | ${WCWidth.fitToCells(truncate(msg, 32), 32)} | ${truncate(f.model.toString, 60)}\n"
           )
         }
         sb.toString
 
-    private def truncate(s: String, maxLen: Int): String =
-      if s.length <= maxLen then s
-      else s.take(math.max(0, maxLen - 1)) + "…"
+    private def truncate(s: String, maxCells: Int): String =
+      if WCWidth.stringWidth(s) <= maxCells then s
+      else WCWidth.clipToCells(s, maxCells - 1) + "…"
 
   object History:
 
@@ -338,7 +345,7 @@ object Devtools:
       val size    = frames.size
       val clamped = math.max(0, math.min(math.max(0, size - 1), cursor))
 
-      val headerLabel = s"$title (${size}/${history.capacity})".take(w).padTo(w, ' ')
+      val headerLabel = WCWidth.fitToCells(s"$title (${size}/${history.capacity})", w)
       val headerStyle = Style(fg = theme.primary, bold = true)
       val headerRow   = TextNode(at.x, at.y, List(Text(headerLabel, headerStyle)))
       val divider     = TextNode(at.x, at.y + 1, List(Text("─" * w, Style(fg = theme.primary))))
@@ -360,7 +367,7 @@ object Devtools:
           val rel        = f.timestampMillis - baseTs
           val msgText    = f.msg.fold("(initial)")(_.toString)
           val line       = f"#${f.index}%4d · +${rel}%5dms · ${msgText}"
-          val truncated  = line.take(w - 2).padTo(w - 2, ' ')
+          val truncated  = WCWidth.fitToCells(line, w - 2)
           val isSelected = idx == clamped
           val showCursor = isSelected && focused
           val prefix     = if showCursor then "▸ " else "  "
@@ -474,11 +481,20 @@ object Devtools:
    *   - Else (Inspect) → route to [[Panel.handleKey]]. On Enter, rewind
    *     the inner model from the selected frame and exit Inspect.
    *
-   * While in Inspect mode the wrapper still receives inner timer and
-   * resize events (the subs keep firing), but discards them — the
-   * model is frozen so the user can scrub history without it
-   * advancing underneath them. Ticks resume flowing into `inner.update`
-   * as soon as the user returns to Live.
+   * While in Inspect mode the inner model is frozen so the user can scrub
+   * history without it advancing underneath them:
+   *
+   *   - Messages from inner commands, including `Cmd.FCmd` results, are held
+   *     and applied in order when the user returns to Live. After a rewind
+   *     they are applied to the selected frame's model, just as a result
+   *     that arrives after the rewind would be.
+   *   - Messages from `ctx.publish` (custom subs, resize events, the app's
+   *     own threads) are held too, but only the first 1000 per pause, so a
+   *     busy source cannot fill the memory.
+   *   - [[Sub.Every]] ticks are dropped. The timer carries on in Live.
+   *
+   * Held messages live in the returned app, not in its model, so do not run
+   * one wrapped app in two runtimes at once.
    *
    * @param inner       The inner TuiApp to wrap.
    * @param toInputMsg  How to turn a raw `InputKey` into the inner's
@@ -499,7 +515,15 @@ object Devtools:
     devTheme: Theme = Theme.dark
   ): TuiApp[Wrapped[M, Ms], WrapMsg[Ms]] = new TuiApp[Wrapped[M, Ms], WrapMsg[Ms]]:
 
+    // Inner messages that arrived in Inspect mode. Only used on the runtime loop thread.
+    private val held = mutable.ArrayBuffer.empty[Ms]
+    // Read by the threads that publish to the inner ctx.
+    @volatile private var paused     = false
+    private val publishedWhilePaused = new AtomicInteger(0)
+
     override def init(ctx: RuntimeCtx[WrapMsg[Ms]]): Tui[Wrapped[M, Ms], WrapMsg[Ms]] =
+      held.clear()
+      paused = false
       val fake    = innerCtx(ctx)
       val initial = inner.init(fake)
       // Wrapper's own input source, running against the REAL ctx.
@@ -525,25 +549,19 @@ object Devtools:
       val sized = m.copy(terminalWidth = ctx.terminal.width, terminalHeight = ctx.terminal.height)
       msg match
         case WrapMsg.Toggle =>
-          val nextMode = sized.mode match
-            case WrapMode.Live    => WrapMode.Inspect
-            case WrapMode.Inspect => WrapMode.Live
-          // Park the cursor on the most recent frame when entering Inspect.
-          val nextCursor =
-            if nextMode == WrapMode.Inspect then math.max(0, sized.history.size - 1)
-            else sized.cursor
-          sized.copy(mode = nextMode, cursor = nextCursor).tui
+          sized.mode match
+            case WrapMode.Live =>
+              publishedWhilePaused.set(0)
+              paused = true
+              // Park the cursor on the most recent frame when entering Inspect.
+              sized.copy(mode = WrapMode.Inspect, cursor = math.max(0, sized.history.size - 1)).tui
+            case WrapMode.Inspect => resume(sized, ctx)
 
         case WrapMsg.Inner(innerMsg) =>
-          if sized.mode == WrapMode.Inspect then sized.tui
-          else
-            val fake        = innerCtx(ctx)
-            val nextInner   = inner.update(sized.inner, innerMsg, fake)
-            val nextHistory = sized.history.record(innerMsg, nextInner.model)
-            Tui(
-              sized.copy(inner = nextInner.model, history = nextHistory),
-              liftCmd(nextInner.cmd)
-            )
+          if sized.mode == WrapMode.Inspect then
+            held += innerMsg
+            sized.tui
+          else updateInner(sized, innerMsg, ctx)
 
         case WrapMsg.Key(k) =>
           if k == toggleKey then update(sized, WrapMsg.Toggle, ctx)
@@ -558,17 +576,47 @@ object Devtools:
                   case Some(idx) =>
                     val frame   = sized.history.at(idx).get
                     val rewound = sized.history.rewindTo(idx).get
-                    sized
-                      .copy(
+                    resume(
+                      sized.copy(
                         inner = frame.model,
                         history = rewound,
-                        mode = WrapMode.Live,
                         cursor = math.max(0, math.min(rewound.size - 1, cursor))
-                      )
-                      .tui
+                      ),
+                      ctx
+                    )
 
         case WrapMsg.KeyError(_) =>
           sized.tui
+
+    private def updateInner(
+      m: Wrapped[M, Ms],
+      msg: Ms,
+      ctx: RuntimeCtx[WrapMsg[Ms]]
+    ): Tui[Wrapped[M, Ms], WrapMsg[Ms]] =
+      val next = inner.update(m.inner, msg, innerCtx(ctx))
+      Tui(m.copy(inner = next.model, history = m.history.record(msg, next.model)), liftCmd(next.cmd))
+
+    /** Return to Live and apply the held messages in the order they arrived. */
+    private def resume(
+      m: Wrapped[M, Ms],
+      ctx: RuntimeCtx[WrapMsg[Ms]]
+    ): Tui[Wrapped[M, Ms], WrapMsg[Ms]] =
+      val messages = held.toList
+      held.clear()
+      paused = false
+      messages
+        .foldLeft(m.copy(mode = WrapMode.Live)) { (acc, msg) =>
+          // One bad message must not lose the others, so report it here as the runtime would.
+          try
+            val next = updateInner(acc, msg, ctx)
+            ctx.publish(next.cmd)
+            next.model
+          catch
+            case NonFatal(e) =>
+              ctx.publish(Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(TuiRuntime.unexpectedMessage(e), Some(e))))
+              acc
+        }
+        .tui
 
     override def view(m: Wrapped[M, Ms]): RootNode =
       m.mode match
@@ -613,8 +661,11 @@ object Devtools:
       new RuntimeCtx[Ms]:
         override def terminal: TerminalBackend = innerTerminal(real.terminal)
         override def config: TermFlowConfig    = real.config
-        override def publish(cmd: Cmd[Ms]): Unit =
-          real.publish(liftCmd(cmd))
+        override def publish(cmd: Cmd[Ms]): Unit = cmd match
+          case Cmd.GCmd(_) if paused && publishedWhilePaused.incrementAndGet() > MaxPublishedWhilePaused => ()
+          case _ => real.publish(liftCmd(cmd))
+        override private[tui] def publishTick(cmd: Cmd[Ms]): Unit =
+          if !paused then real.publish(liftCmd(cmd))
         override def registerSub(sub: Sub[Ms]): Sub[Ms] =
           sub match
             case _: Sub.InputSub[?] =>
@@ -644,12 +695,13 @@ object Devtools:
         override def isActive: Boolean = inner.isActive
         override def cancel(): Unit    = inner.cancel()
 
-    /** Terminal that the inner sees: same dims, real writer, empty reader. */
+    /** Terminal that the inner sees: same dims and capabilities, real writer, empty reader. */
     private def innerTerminal(real: TerminalBackend): TerminalBackend = new TerminalBackend:
       override def reader: java.io.Reader                             = new java.io.StringReader("")
       override def writer: java.io.Writer                             = real.writer
       override def width: Int                                         = real.width
       override def height: Int                                        = real.height
+      override def capabilities: Capabilities                         = real.capabilities
       override def close(): Unit                                      = ()
       override def onResize(listener: () => Unit): Option[() => Unit] = real.onResize(listener)
 

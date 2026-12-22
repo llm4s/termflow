@@ -250,7 +250,7 @@ class FormDemoAppSpec extends AnyFunSuite with GoldenSupport:
     }
     assert(nameRowIdx >= 0)
     val row         = frame.cells(nameRowIdx)
-    val cursorCells = (0 until frame.width).count(c => row(c).style.bg == termflow.tui.Theme.dark.primary)
+    val cursorCells = (0 until frame.width).count(c => row(c).style.reverse)
     assert(cursorCells == 1, s"expected exactly one inverse cell on the focused row; saw $cursorCells")
 
   test("after Tab, the cursor block moves from Name row to Email row"):
@@ -264,9 +264,9 @@ class FormDemoAppSpec extends AnyFunSuite with GoldenSupport:
       (0 until frame.width).map(c => frame.cells(r)(c).ch).mkString.contains("Name:")
     }
     val emailHasCursor =
-      (0 until frame.width).exists(c => frame.cells(emailRowIdx)(c).style.bg == termflow.tui.Theme.dark.primary)
+      (0 until frame.width).exists(c => frame.cells(emailRowIdx)(c).style.reverse)
     val nameHasCursor =
-      (0 until frame.width).exists(c => frame.cells(nameRowIdx)(c).style.bg == termflow.tui.Theme.dark.primary)
+      (0 until frame.width).exists(c => frame.cells(nameRowIdx)(c).style.reverse)
     assert(emailHasCursor, "expected cursor on Email row")
     assert(!nameHasCursor, "expected no cursor on Name row")
 

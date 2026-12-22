@@ -1,5 +1,6 @@
 package termflow.run.jline
 
+import org.jline.terminal.Attributes.LocalFlag
 import org.jline.terminal.TerminalBuilder
 import org.jline.utils.InfoCmp.Capability
 
@@ -16,6 +17,10 @@ object AsyncKeyReader:
     val queue    = new LinkedBlockingQueue[Integer]()
     val terminal = TerminalBuilder.builder().system(true).jna(true).build()
     terminal.enterRawMode()
+    // Raw mode leaves ISIG on; turn it off so Ctrl+C arrives as byte 3.
+    val attributes = terminal.getAttributes
+    attributes.setLocalFlag(LocalFlag.ISIG, false)
+    terminal.setAttributes(attributes)
     val reader: Reader = new InputStreamReader(terminal.input())
 
     val producer = new Thread(

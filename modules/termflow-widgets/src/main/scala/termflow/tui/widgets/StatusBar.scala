@@ -46,7 +46,7 @@ object StatusBar:
     TextNode(at.x, at.y, List(Text(row, style)))
 
   /**
-   * Compose the three sections into a single padded string of length `width`.
+   * Compose the three sections into a single padded string `width` cells wide.
    *
    * Exposed for tests and for callers that want to apply custom styling
    * rather than going through [[apply]].
@@ -54,37 +54,18 @@ object StatusBar:
   def renderString(left: String, center: String, right: String, width: Int): String =
     if width <= 0 then ""
     else
-      val buf = Array.fill(width)(' ')
-
       // Left section truncated to total width.
-      val leftFit = if left.length > width then left.take(width) else left
-      var i       = 0
-      while i < leftFit.length do
-        buf(i) = leftFit.charAt(i)
-        i += 1
+      val leftFit   = if WCWidth.stringWidth(left) > width then WCWidth.fitToCells(left, width) else left
+      val leftWidth = WCWidth.stringWidth(leftFit)
 
       // Right section only if it doesn't overlap with left.
-      val rightFit =
-        if right.length > math.max(0, width - leftFit.length) then ""
-        else right
-      if rightFit.nonEmpty then
-        val start = width - rightFit.length
-        var j     = 0
-        while j < rightFit.length do
-          buf(start + j) = rightFit.charAt(j)
-          j += 1
+      val rightFit   = if WCWidth.stringWidth(right) > width - leftWidth then "" else right
+      val rightStart = width - WCWidth.stringWidth(rightFit)
 
       // Center section only if it fits in the gap.
-      val used      = leftFit.length + rightFit.length
-      val available = math.max(0, width - used)
-      val centerFit = if center.length > available then "" else center
-      if centerFit.nonEmpty then
-        val start = math.max(leftFit.length, (width - centerFit.length) / 2)
-        val clampedStart =
-          math.min(start, width - rightFit.length - centerFit.length)
-        var k = 0
-        while k < centerFit.length do
-          buf(clampedStart + k) = centerFit.charAt(k)
-          k += 1
+      val centerFit   = if WCWidth.stringWidth(center) > rightStart - leftWidth then "" else center
+      val centerWidth = WCWidth.stringWidth(centerFit)
+      val centerStart = math.min(math.max(leftWidth, (width - centerWidth) / 2), rightStart - centerWidth)
 
-      new String(buf)
+      leftFit + " " * (centerStart - leftWidth) +
+        centerFit + " " * (rightStart - centerStart - centerWidth) + rightFit

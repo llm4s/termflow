@@ -103,7 +103,10 @@ object AnsiRenderer:
    *              supplementary code points such as emoji.
    */
   final case class RenderCell(ch: Char, style: Style, width: Int = 1, glyph: String = ""):
-    def renderedGlyph: String = if glyph.nonEmpty then glyph else ch.toString
+    /** Text to emit: never a control character, and a space if nothing else is left, so the column stays filled. */
+    def renderedGlyph: String =
+      val text = WCWidth.stripControls(if glyph.nonEmpty then glyph else ch.toString)
+      if text.isEmpty then " " else text
   final case class RenderFrame(
     width: Int,
     height: Int,
@@ -221,8 +224,12 @@ object AnsiRenderer:
       if s.blink then b.append("\u001b[5m")
       if s.reverse then b.append("\u001b[7m")
       if s.strikethrough then b.append("\u001b[9m")
-    b.append(colorToAnsi(s.fg, isBg = false, depth))
-    b.append(colorToAnsi(s.bg, isBg = true, depth))
+    // Without SGR 7, swap the colours here; with no colour to swap, underline.
+    val swap = s.reverse && !extendedStyles
+    val fg   = colorToAnsi(if swap then s.bg else s.fg, isBg = false, depth)
+    val bg   = colorToAnsi(if swap then s.fg else s.bg, isBg = true, depth)
+    if swap && bg.isEmpty && !s.underline then b.append("\u001b[4m")
+    b.append(fg).append(bg)
     b.toString
 
   def clearPatch: String =
@@ -230,18 +237,6 @@ object AnsiRenderer:
 
   def clear()(using terminal: TerminalBackend): Unit =
     terminal.write(clearPatch)
-
-  def renderPatch(root: RootNode, depth: ColorDepth = ColorDepth.Ansi8): String =
-    renderPatch(root, depth, extendedStyles = true)
-
-  def renderPatch(root: RootNode, depth: ColorDepth, extendedStyles: Boolean): String =
-    val out = new StringBuilder
-    root.children.foreach(renderNode(_, out, depth, extendedStyles))
-    layoutChildren(root).foreach(renderNode(_, out, depth, extendedStyles))
-    if !hasModalOverlay(root) then root.input.foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    root.overlays.foreach(renderOverlay(_, root.width, root.height, out, depth, extendedStyles))
-    activeOverlayInput(root).foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    out.toString
 
   /**
    * Resolve `root.layout` (if any) using the frame's `(width, height)` as
@@ -260,136 +255,6 @@ object AnsiRenderer:
         )
       case None => Nil
 
-  def render(root: RootNode)(using terminal: TerminalBackend): Unit =
-    terminal.write(renderPatch(root, terminal.capabilities.colorDepth, terminal.capabilities.extendedStyles))
-
-  /** Re-render only the input, leaving existing children intact. */
-  def renderInputOnly(root: RootNode)(using terminal: TerminalBackend): Unit =
-    terminal.write(inputPatch(root, terminal.capabilities.colorDepth, terminal.capabilities.extendedStyles))
-
-  /** Build ANSI patch for input-only repaint. */
-  def inputPatch(root: RootNode, depth: ColorDepth = ColorDepth.Ansi8): String =
-    inputPatch(root, depth, extendedStyles = true)
-
-  def inputPatch(root: RootNode, depth: ColorDepth, extendedStyles: Boolean): String =
-    val out = new StringBuilder
-    if hasModalOverlay(root) then
-      activeOverlayInput(root).foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    else root.input.foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    out.toString
-
-  /** True if any overlay in the root captures base-view input. */
-  private def hasModalOverlay(root: RootNode): Boolean =
-    root.overlays.exists(_.inputCapture == InputCapture.Modal)
-
-  /**
-   * Resolve which input the live cursor should follow:
-   *   - the topmost modal overlay's input, if any
-   *   - otherwise the topmost non-modal overlay's input, if any
-   *   - otherwise None
-   *
-   * Each overlay-owned input has its coordinates translated into root-frame
-   * absolutes by the time it is returned, so the existing input rendering
-   * code can consume it without overlay awareness.
-   */
-  private def activeOverlayInput(root: RootNode): Option[InputNode] =
-    val modal   = root.overlays.reverse.find(_.inputCapture == InputCapture.Modal)
-    val visible = modal.orElse(root.overlays.reverse.find(_.input.isDefined))
-    visible.flatMap(o => o.input.map(translateInput(o, root.width, root.height, _)))
-
-  private def translateInput(o: Overlay, rootWidth: Int, rootHeight: Int, in: InputNode): InputNode =
-    val (ox, oy) = OverlayPosition.resolve(o.position, o.width, o.height, rootWidth, rootHeight)
-    in.copy(x = in.x + (ox.value - 1), y = in.y + (oy.value - 1))
-
-  private def renderOverlay(
-    o: Overlay,
-    rootWidth: Int,
-    rootHeight: Int,
-    out: StringBuilder,
-    depth: ColorDepth,
-    extendedStyles: Boolean
-  ): Unit =
-    val (ox, oy) = OverlayPosition.resolve(o.position, o.width, o.height, rootWidth, rootHeight)
-    val dx       = ox.value - 1
-    val dy       = oy.value - 1
-    // Wipe the overlay rectangle with spaces so the dialog interior is
-    // opaque and panels behind don't bleed through.
-    val blankRow = " " * o.width
-    var row      = 0
-    while row < o.height do
-      out.append(moveTo(XCoord(ox.value), YCoord(oy.value + row))).append(blankRow)
-      row += 1
-    o.children.foreach(child => renderNode(Layout.translate(child, dx, dy), out, depth, extendedStyles))
-
-  private def renderNode(v: VNode, out: StringBuilder, depth: ColorDepth, extendedStyles: Boolean): Unit =
-    v match
-      case TextNode(x, y, l) =>
-        out.append(moveTo(x, y))
-        l.foreach { case Text(str, style) =>
-          out.append(styleToAnsi(style, depth, extendedStyles)).append(str).append(reset)
-        }
-
-      case BoxNode(x, y, w, h, children, style, chars) =>
-        if style.border then drawBorder(x, y, w, h, style.fg, chars, out, depth)
-        children.foreach(renderNode(_, out, depth, extendedStyles))
-
-      case _: InputNode => () // handled separately
-
-  private def drawBorder(
-    x: XCoord,
-    y: YCoord,
-    w: Int,
-    h: Int,
-    color: Color,
-    chars: BorderChars,
-    out: StringBuilder,
-    depth: ColorDepth
-  ): Unit =
-    val inner      = math.max(0, w - 2)
-    val horizontal = chars.horizontal.toString * inner
-    val v          = chars.vertical
-    out
-      .append(moveTo(x, y))
-      .append(colorToAnsi(color, isBg = false, depth))
-      .append(s"${chars.topLeft}$horizontal${chars.topRight}")
-    (1 until (h - 1)).foreach(row => out.append(moveTo(x, y + row)).append(s"$v${" " * inner}$v"))
-    out.append(moveTo(x, y + (h - 1))).append(s"${chars.bottomLeft}$horizontal${chars.bottomRight}")
-    out.append(reset)
-
-  /**
-   * Longest prefix of `s` whose rendered cell width is at most `maxCells`,
-   * never splitting a code point (so wide glyphs and surrogate pairs stay
-   * whole). For pure-ASCII input this returns `s.take(maxCells)`.
-   */
-  private def takeCells(s: String, maxCells: Int): String =
-    if maxCells <= 0 then ""
-    else
-      var w = 0
-      var i = 0
-      while i < s.length do
-        val cp = s.codePointAt(i)
-        val cw = math.max(0, WCWidth.codePointWidth(cp))
-        if w + cw > maxCells then return s.substring(0, i)
-        w += cw
-        i += java.lang.Character.charCount(cp)
-      s
-
-  /**
-   * Smallest char (UTF-16) index `i` such that `WCWidth.stringWidth(s.take(i))`
-   * is at least `targetCells`. Used to translate a desired scroll column back
-   * to a code-point boundary. For pure-ASCII input this returns `targetCells`.
-   */
-  private def charIndexAtCell(s: String, targetCells: Int): Int =
-    if targetCells <= 0 then 0
-    else
-      var w = 0
-      var i = 0
-      while i < s.length && w < targetCells do
-        val cp = s.codePointAt(i)
-        w += math.max(0, WCWidth.codePointWidth(cp))
-        i += java.lang.Character.charCount(cp)
-      i
-
   private def visibleInput(inp: InputNode, rootWidth: Int): VisibleInput =
     val clampedCursor =
       if inp.cursor >= 0 && inp.cursor <= inp.prompt.length then inp.cursor
@@ -406,7 +271,7 @@ object AnsiRenderer:
     // editable suffix by rendered cell width — not UTF-16 length. Otherwise
     // CJK/emoji input overflows the declared input width or scrolls past the
     // cursor, even though cursor placement below already uses WCWidth.
-    val fixedPrefix    = takeCells(inp.prompt.take(prefixLength), width)
+    val fixedPrefix    = WCWidth.clipToCells(inp.prompt.take(prefixLength), width)
     val prefixCells    = WCWidth.stringWidth(fixedPrefix)
     val suffix         = inp.prompt.drop(prefixLength)
     val availableCells = math.max(0, width - prefixCells)
@@ -420,10 +285,10 @@ object AnsiRenderer:
         val preferredRightContext = math.min(2, math.max(0, availableCells - 1))
         val desiredStartCell      = cursorCell - availableCells + preferredRightContext + 1
         val startCell             = math.max(0, math.min(maxStartCell, desiredStartCell))
-        charIndexAtCell(suffix, startCell)
+        WCWidth.charIndexAtCell(suffix, startCell)
     val visibleSuffix =
       if availableCells == 0 then ""
-      else takeCells(suffix.drop(suffixStart), availableCells)
+      else WCWidth.clipToCells(suffix.drop(suffixStart), availableCells)
     val visibleText =
       val text  = fixedPrefix + visibleSuffix
       val cells = WCWidth.stringWidth(text)
@@ -445,29 +310,6 @@ object AnsiRenderer:
     val cursorIndex = math.max(0, math.min(cursorLimit, unclampedCursorColumn))
     VisibleInput(visibleText, cursorIndex, width)
 
-  private def renderInput(
-    inp: InputNode,
-    rootWidth: Int,
-    out: StringBuilder,
-    depth: ColorDepth,
-    extendedStyles: Boolean
-  ): Unit =
-    val visible = visibleInput(inp, rootWidth)
-
-    // Clear full terminal row from column 1, then position to input x.
-    // Some terminal emulators behave inconsistently when 2K is emitted away from column 1.
-    out.append(moveTo(XCoord(1), inp.y))
-    out.append("\u001b[2K")
-    out.append(moveTo(inp.x, inp.y))
-
-    val baseStyle = inp.style
-    val baseAnsi  = styleToAnsi(baseStyle, depth, extendedStyles)
-    // Draw the bounded single-line viewport only; never rely on terminal soft-wrap.
-    out.append(baseAnsi).append(visible.text).append(reset)
-
-    // Place the hardware cursor at the logical editing position.
-    out.append(moveTo(inp.x + visible.cursorIndex, inp.y))
-
   /** Build a full terminal frame from a root node for diff-based rendering. */
   def buildFrame(root: RootNode): RenderFrame =
     def nodeExtents(node: VNode): (Int, Int) = node match
@@ -484,10 +326,8 @@ object AnsiRenderer:
           (math.max(mx, cx), math.max(my, cy))
         }
 
-      case InputNode(x, y, prompt, _, _, lineWidth, _) =>
-        val w     = if lineWidth > 0 then lineWidth else WCWidth.stringWidth(prompt)
-        val right = x.value + math.max(0, w - 1)
-        (right, y.value)
+      case in: InputNode =>
+        (in.x.value + in.width - 1, in.y.value)
 
     val (contentMaxX, contentMaxY) =
       root.children.foldLeft((1, 1)) { case ((mx, my), node) =>
@@ -509,19 +349,33 @@ object AnsiRenderer:
     val cells                 = Array.fill(height, width)(blankCell)
     var cursor: Option[Coord] = None
 
+    // Overwriting one half of a wide glyph blanks the other, so a lead (width 2) is always followed by its
+    // continuation (width 0). Drawing a wide glyph itself is safe: its lead clears any old continuation first.
     def putCell(x1: Int, y1: Int, cell: RenderCell): Unit =
       val x = x1 - 1
       val y = y1 - 1
-      if x >= 0 && x < width && y >= 0 && y < height then cells(y)(x) = cell
+      if x >= 0 && x < width && y >= 0 && y < height then
+        val row = cells(y)
+        val old = row(x)
+        if old.width == 0 then row(x - 1) = RenderCell(' ', old.style, 1, " ")
+        else if old.width == 2 then row(x + 1) = RenderCell(' ', old.style, 1, " ")
+        row(x) = cell
 
-    def drawString(x: Int, y: Int, str: String, style: Style): Unit =
+    def drawString(x: Int, y: Int, raw: String, style: Style): Unit =
+      val str               = WCWidth.expandTabs(raw)
       var col               = x
       var i                 = 0
       var lastGlyphCol: Int = -1
       while i < str.length do
         val cp = str.codePointAt(i)
         val w  = WCWidth.codePointWidth(cp)
-        if w == 2 then
+        if w == 2 && (col < 1 || col >= width) then
+          // At most one half is inside the frame: draw it as a blank.
+          putCell(col, y, RenderCell(' ', style, 1, " "))
+          putCell(col + 1, y, RenderCell(' ', style, 1, " "))
+          lastGlyphCol = -1
+          col += 2
+        else if w == 2 then
           val glyph = new String(Character.toChars(cp))
           putCell(col, y, RenderCell(glyph.charAt(0), style, 2, glyph))
           putCell(col + 1, y, RenderCell(' ', style, 0, ""))
@@ -532,7 +386,8 @@ object AnsiRenderer:
           putCell(col, y, RenderCell(glyph.charAt(0), style, 1, glyph))
           lastGlyphCol = col
           col += 1
-        // Combining marks / variation selectors / control / zero-width:
+        // Other control characters are dropped: the terminal would act on them.
+        // Combining marks / variation selectors / zero-width:
         // attach them to the previous visible glyph so emoji presentation
         // sequences like U+2764 U+FE0F survive into the emitted cell text.
         //
@@ -542,7 +397,7 @@ object AnsiRenderer:
         // silently dropped it but `lastGlyphCol` still points past the array.
         // Indexing `cells` directly there throws ArrayIndexOutOfBounds and
         // crashes the whole render loop.
-        else if lastGlyphCol >= 1 then
+        else if lastGlyphCol >= 1 && !Character.isISOControl(cp) then
           val gx = lastGlyphCol - 1
           val gy = y - 1
           if gy >= 0 && gy < height && gx >= 0 && gx < width then

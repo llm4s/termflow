@@ -673,9 +673,10 @@ object Stage1ShowcaseApp:
           )
         case TestAttention =>
           Tui(m.copy(attentionCount = m.attentionCount + 1), Cmd.RequestAttention)
-        case Quit        => Tui(m, Cmd.Exit)
-        case KeyError(_) => m.tui
-        case Key(k)      =>
+        case Quit                               => Tui(m, Cmd.Exit)
+        case KeyError(_)                        => m.tui
+        case Key(KeyDecoder.InputKey.Ctrl('C')) => Tui(m, Cmd.Exit)
+        case Key(k)                             =>
           // Dialog.TextInput edits its prompt state through Prompt.handleKey
           // before dispatch. Other dialogs / the base view route through dispatch.
           val formatted = formatEvent(k)
@@ -775,7 +776,7 @@ object Stage1ShowcaseApp:
       // showcase's normal `1..9` tab-switch is unavailable. Esc is the
       // dedicated leave-the-editor key — it switches back to the
       // Showcase tab so the user has a keyboard-only path out. Ctrl+C
-      // still closes the app at the runtime level.
+      // still closes the app: `update` handles it on every tab.
       k match
         case Mouse(ev) => Tui(m, tabBarMouseDispatch(ev))
         case Escape    => Tui(m, Cmd.GCmd(SelectTab(ShowcaseTabIdx)))
@@ -1183,7 +1184,7 @@ object Stage1ShowcaseApp:
     private def actionListHitTest(m: Model): HitTest[Int] =
       val title    = "Quick actions"
       val labels   = Vector("Cycle theme", "Cycle border", "Open list dialog")
-      val titleLen = title.length + 4
+      val titleLen = title.length + 5
       val itemLen  = (0 +: labels.map(_.length)).max + 6
       val width    = math.max(30, math.max(titleLen, itemLen))
       val height   = 4 + math.max(1, labels.size)
@@ -1295,9 +1296,8 @@ object Stage1ShowcaseApp:
         case Ctrl(c)               => s"key  Ctrl+${c}"
         case Modified(inner, mods) => s"key  ${describeMods(mods)}+${describeKey(inner)}"
         case Paste(text) =>
-          val preview = text.take(40).replace("\n", "\\n").replace("\r", "\\r")
-          val suffix  = if text.length > 40 then "…" else ""
-          s"paste(${text.length} chars) \"$preview$suffix\""
+          val preview = widgets.LogView.truncateLine(text.replace("\n", "\\n").replace("\r", "\\r"), 40)
+          s"paste(${text.length} chars) \"$preview\""
         case Mouse(ev) => s"mouse ${describeMouse(ev)}"
         case other     => s"key  ${describeKey(other)}"
 
@@ -1629,18 +1629,15 @@ object Stage1ShowcaseApp:
         at = Coord(2.x, 4.y),
         style = Some(Style(fg = theme.success))
       )
-      val txt  = m.lastTextInput.map(s => s"\"${truncate(s, 24)}\"").getOrElse("—")
+      val txt  = m.lastTextInput.map(s => s"\"${widgets.LogView.truncateLine(s, 24)}\"").getOrElse("—")
       val pick = m.lastListPick.getOrElse("—")
-      val file = m.lastFilePick.map(truncate(_, 26)).getOrElse("—")
+      val file = m.lastFilePick.map(widgets.LogView.truncateLine(_, 26)).getOrElse("—")
       val results = List(
         TextNode(2.x, 10.y, List("Last text input: ".text, txt.themed(_.info))),
         TextNode(2.x, 11.y, List("Last list pick:  ".text, pick.themed(_.info))),
         TextNode(2.x, 12.y, List("Last file pick:  ".text, file.themed(_.info)))
       )
       panel(r, theme, (title :: intro :: historyRows) ++ results)
-
-    private def truncate(s: String, max: Int): String =
-      if s.length <= max then s else s.take(max - 1) + "…"
 
     /**
      * Body content for the main "Showcase" tab — the original 7-panel

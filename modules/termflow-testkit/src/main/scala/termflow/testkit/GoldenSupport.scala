@@ -103,8 +103,7 @@ trait GoldenSupport extends Assertions:
     val parent = path.getParent
     if parent != null then
       val parentFile = parent.toFile
-      if !parentFile.exists() then {
+      if !parentFile.exists() then
         val _ = parentFile.mkdirs()
-      }
     val _ = Files.write(path, content.getBytes(StandardCharsets.UTF_8))
     ()

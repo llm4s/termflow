@@ -224,16 +224,15 @@ object TextField:
    *
    * Visual rules:
    *   - **focused**: text in `theme.primary`, the cell at `cursor` painted
-   *     in inverse video (`bg = theme.primary, fg = theme.background`)
+   *     in inverse video (`theme.background` on `theme.primary`)
    *     so users can see where they're editing without needing the OS
    *     cursor. Placeholder is hidden on focus.
    *   - **unfocused**: text in `theme.foreground`. If buffer is empty and a
    *     placeholder was set, the placeholder is shown (no inverse cell).
    *
-   * The buffer is truncated to `lineWidth` cells. If the cursor sits past
-   * `lineWidth - 1` it's drawn at the rightmost cell — basic "scroll-to-end"
-   * behaviour. A future PR can add a viewport that scrolls horizontally;
-   * for v1, prefer choosing `lineWidth` ≥ the realistic input length.
+   * A buffer wider than `lineWidth` scrolls horizontally while focused, so
+   * the cursor and the text just before it stay visible. Unfocused, it shows
+   * its start. A tab is drawn as four spaces.
    *
    * @param state     Field state.
    * @param at        Top-left cell. Defaults to `(1, 1)` for layout composition.
@@ -249,34 +248,15 @@ object TextField:
     val width           = math.max(1, lineWidth)
     val showPlaceholder = state.buffer.isEmpty && !focused && state.placeholder.nonEmpty
     val display         = if showPlaceholder then state.placeholder else state.buffer
-    val clipped         = clipToWidth(display, width)
-    val padded          = padToWidth(clipped, width)
 
     if focused then
-      // `state.cursor` is a UTF-16 code-unit offset, but `padded` is measured
-      // in display cells — the two diverge as soon as the buffer holds a wide
-      // (CJK/emoji) or zero-width glyph, so indexing `padded` by the raw
-      // cursor threw StringIndexOutOfBounds (and split surrogate pairs even
-      // when it didn't throw). Split on the cursor's *display column* instead.
-      val safeCursor = math.max(0, math.min(state.buffer.length, state.cursor))
-      val cursorCol  = math.min(width - 1, WCWidth.stringWidth(state.buffer.take(safeCursor)))
-      val before     = clipToWidth(padded, cursorCol)
-      val rest       = padded.substring(before.length)
-      val (cursorChar, after) =
-        if rest.isEmpty then (" ", "")
-        else
-          val n = java.lang.Character.charCount(rest.codePointAt(0))
-          (rest.substring(0, n), rest.substring(n))
-      val baseStyle   = Style(fg = theme.primary)
-      val cursorStyle = Style(fg = theme.background, bg = theme.primary)
-      TextNode(
-        at.x,
-        at.y,
-        List(
-          Text(before, baseStyle),
-          Text(cursorChar, cursorStyle),
-          Text(after, baseStyle)
-        )
+      MultiLineInput.renderCursorRow(
+        state.buffer,
+        state.cursor,
+        width,
+        at,
+        base = Style(fg = theme.primary),
+        cursorStyle = theme.inverse
       )
     else
       // Placeholder text renders dimmed in the theme's secondary slot
@@ -284,41 +264,7 @@ object TextField:
       val style =
         if showPlaceholder then Style(fg = theme.secondary, dim = true, italic = true)
         else Style(fg = theme.foreground)
-      TextNode(at.x, at.y, List(Text(padded, style)))
+      TextNode(at.x, at.y, List(Text(WCWidth.fitToCells(WCWidth.expandTabs(display), width), style)))
 
   /** Width of a `TextField` rendered with the given `lineWidth`. */
   def width(lineWidth: Int): Int = math.max(1, lineWidth)
-
-  /**
-   * Truncate `text` so its rendered width is at most `maxWidth`.
-   *
-   * This mirrors the width-aware clipping used by `MultiLineInput` and
-   * avoids splitting wide glyphs or surrogate pairs mid-cell.
-   */
-  private def clipToWidth(text: String, maxWidth: Int): String =
-    if maxWidth <= 0 then ""
-    else
-      val sb = new StringBuilder
-      var w  = 0
-      var i  = 0
-      while i < text.length do
-        val cp  = text.codePointAt(i)
-        val cw  = WCWidth.codePointWidth(cp)
-        val n   = java.lang.Character.charCount(cp)
-        val add = math.max(0, cw)
-        if w + add > maxWidth then return sb.toString
-        sb.append(text.substring(i, i + n))
-        w += add
-        i += n
-      sb.toString
-
-  /** Pad `text` with spaces until its rendered width reaches `targetWidth`. */
-  private def padToWidth(text: String, targetWidth: Int): String =
-    if targetWidth <= 0 then ""
-    else
-      val sb = new StringBuilder(text)
-      var w  = WCWidth.stringWidth(text)
-      while w < targetWidth do
-        sb.append(' ')
-        w += 1
-      sb.toString

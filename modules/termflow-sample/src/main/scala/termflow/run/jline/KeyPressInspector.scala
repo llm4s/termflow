@@ -4,6 +4,7 @@ import termflow.tui.ANSI
 import termflow.tui.ConsoleKeyPressSource
 import termflow.tui.InputRead
 import termflow.tui.JLineTerminalBackend
+import termflow.tui.KeyDecoder
 
 object KeyPressInspector:
   def main(args: Array[String]): Unit =
@@ -17,6 +18,8 @@ object KeyPressInspector:
 
     while running do
       inputKeys.next() match
+        case InputRead.Key(KeyDecoder.InputKey.Ctrl('C') | KeyDecoder.InputKey.Ctrl('D')) =>
+          running = false
         case InputRead.Key(key) =>
           println(key)
         case InputRead.Failed(err) =>

@@ -227,3 +227,23 @@ class LayoutPropSpec extends AnyFunSuite with ScalaCheckPropertyChecks:
       val at = Coord(XCoord(1), YCoord(1))
       assert(Layout.resolveTo(wrapped, at, availW, availH) == Layout.resolveTo(inner, at, availW, availH))
     }
+
+  /** Wrap `layout` and every layout nested in it in a [[Layout.Zone]]. */
+  private def zoneAll(layout: Layout): Layout =
+    val inner = layout match
+      case Layout.Row(g, cs)    => Layout.Row(g, cs.map(zoneAll))
+      case Layout.Column(g, cs) => Layout.Column(g, cs.map(zoneAll))
+      case Layout.Fill(c)       => Layout.Fill(zoneAll(c))
+      case Layout.Zone(id, c)   => Layout.Zone(id, zoneAll(c))
+      case Layout.Grid(cols, rg, cg, cells) =>
+        Layout.Grid(cols, rg, cg, cells.map(c => c.copy(content = zoneAll(c.content))))
+      case Layout.Border(t, l, c, r, b, g) =>
+        Layout.Border(t.map(zoneAll), l.map(zoneAll), c.map(zoneAll), r.map(zoneAll), b.map(zoneAll), g)
+      case leaf => leaf
+    Layout.Zone("all", inner)
+
+  test("P6: Zone wrapping is transparent at every level of the tree"):
+    forAll(genTree, Gen.choose(-2, 200), Gen.choose(-2, 200)) { (layout, availW, availH) =>
+      val at = Coord(XCoord(1), YCoord(1))
+      assert(Layout.resolveTo(zoneAll(layout), at, availW, availH) == Layout.resolveTo(layout, at, availW, availH))
+    }

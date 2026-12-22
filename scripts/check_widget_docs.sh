@@ -25,8 +25,14 @@ fi
 missing=()
 for src in "$WIDGET_DIR"/*.scala; do
   name="$(basename "$src" .scala)"
-  if ! grep -qE "(^|[^A-Za-z])${name}([^A-Za-z]|$)" "$GUIDE"; then
+  rc=0
+  grep -qE "(^|[^A-Za-z])${name}([^A-Za-z]|$)" "$GUIDE" || rc=$?
+  if [[ "$rc" -eq 1 ]]; then
     missing+=("$name")
+  elif [[ "$rc" -ne 0 ]]; then
+    # grep exits 1 for "no match"; anything else means the check did not run.
+    echo "$0: grep failed with exit code $rc" >&2
+    exit "$rc"
   fi
 done
 

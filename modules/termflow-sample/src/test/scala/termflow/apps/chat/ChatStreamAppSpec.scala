@@ -2,6 +2,7 @@ package termflow.apps.chat
 
 import org.scalatest.funsuite.AnyFunSuite
 import termflow.testkit.KeySim
+import termflow.tui.AnsiRenderer
 import termflow.tui.KeyDecoder.InputKey
 import termflow.tui.Sub
 
@@ -27,6 +28,20 @@ class ChatStreamAppSpec extends AnyFunSuite:
       case ChatStreamApp.StepResult.StayInModel(next)       => next
       case ChatStreamApp.StepResult.ExitNow(next)           => next
       case ChatStreamApp.StepResult.StartStreaming(next, _) => next
+
+  private def screen(m: ChatStreamApp.Model): Vector[String] =
+    AnsiRenderer
+      .buildFrame(ChatStreamApp.App.view(m))
+      .cells
+      .map(_.map(_.renderedGlyph).mkString.trim)
+      .toVector
+
+  /** Terminal rows 4 to 22: the transcript pane of an 80x24 screen. */
+  private def transcript(m: ChatStreamApp.Model): Vector[String] = screen(m).slice(3, 22)
+
+  /** A finished transcript of `n` exchanges. */
+  private def conversation(n: Int): ChatStreamApp.Model =
+    (1 to n).foldLeft(freshModel)((acc, i) => (1 to 200).foldLeft(submit(acc, s"q$i"))((m, _) => tick(m)))
 
   // ---- Initial state ------------------------------------------------------
 
@@ -79,6 +94,13 @@ class ChatStreamAppSpec extends AnyFunSuite:
     assert(finalM.streaming.isEmpty, "streaming should clear once tokens exhausted")
     assert(finalM.status == "ready")
 
+  test("TokenTick never delivers half an emoji"):
+    val family = "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67"
+    val start  = submit(freshModel, s"$family\ud83d\ude00")
+    val texts  = Iterator.iterate(start)(tick).takeWhile(_.streaming.isDefined).map(_.entries.last.content).toList
+    val echo   = "Echo: "
+    assert(texts.slice(echo.length, echo.length + 3) == List(echo, echo + family, echo + family + "\ud83d\ude00"))
+
   test("Empty submit is a no-op (no new entries, no streaming)"):
     val m = freshModel
     val s = submit(m, "   ")
@@ -97,7 +119,7 @@ class ChatStreamAppSpec extends AnyFunSuite:
     assert(drained.autoTail)
     val scrolled = stepKey(drained, KeySim.ArrowUp)
     assert(!scrolled.autoTail)
-    assert(scrolled.scrollOffset < drained.scrollOffset)
+    assert(scrolled.scrollOffset > drained.scrollOffset)
 
   test("End re-enables auto-tail"):
     val m       = freshModel
@@ -118,7 +140,7 @@ class ChatStreamAppSpec extends AnyFunSuite:
     val wheelEvents = termflow.testkit.MouseSim.scrollUp(col = 5, row = 8, ticks = 1)
     val scrolled    = wheelEvents.foldLeft(drained)((acc, ev) => stepKey(acc, ev))
     assert(!scrolled.autoTail)
-    assert(scrolled.scrollOffset < drained.scrollOffset)
+    assert(scrolled.scrollOffset > drained.scrollOffset)
 
   test("mouse-wheel scroll outside the transcript pane is a no-op"):
     val m       = freshModel
@@ -129,6 +151,47 @@ class ChatStreamAppSpec extends AnyFunSuite:
     val unchanged     = outsideEvents.foldLeft(drained)((acc, ev) => stepKey(acc, ev))
     assert(unchanged.autoTail)
     assert(unchanged.scrollOffset == drained.scrollOffset)
+
+  test("the newest text is on the last transcript row while auto-tailing, above the status row"):
+    val m = (1 to 10).foldLeft(submit(conversation(10), "ping"))((acc, _) => tick(acc))
+    assert(transcript(m).last == "assistant: pong")
+    assert(screen(m)(22).startsWith("ready"))
+    assert(screen(m)(22).contains("(auto-tail)"))
+
+  test("up keys and the wheel show older text, down keys newer text"):
+    val m  = conversation(10)
+    val up = stepKey(m, KeySim.ArrowUp)
+    assert(transcript(up).tail == transcript(m).init)
+    assert(screen(up)(22).contains("paused"))
+    assert(stepKey(up, KeySim.ArrowDown) == m)
+
+    val wheel = termflow.testkit.MouseSim.scrollUp(col = 5, row = 8, ticks = 1).foldLeft(m)(stepKey)
+    assert(transcript(wheel).drop(3) == transcript(m).dropRight(3))
+    assert(termflow.testkit.MouseSim.scrollDown(col = 5, row = 8, ticks = 1).foldLeft(wheel)(stepKey) == m)
+
+    val page = stepKey(m, KeySim.PageUp)
+    assert(page.scrollOffset == transcript(m).size)
+    assert(stepKey(page, KeySim.PageDown) == m)
+
+    val top = (1 to 20).foldLeft(m)((acc, _) => stepKey(acc, KeySim.PageUp))
+    assert(transcript(top).head.startsWith("system: Welcome."))
+    assert(stepKey(top, KeySim.End) == m)
+
+  test("text that arrives while scrolled up does not move the transcript"):
+    val paused  = (1 to 5).foldLeft(conversation(10))((acc, _) => stepKey(acc, KeySim.ArrowUp))
+    val sent    = submit(paused, "long")
+    val drained = (1 to 1000).foldLeft(sent)((acc, _) => tick(acc))
+    assert(transcript(sent) == transcript(paused))
+    assert(transcript(drained) == transcript(paused))
+    assert(!drained.autoTail)
+
+  test("a resize keeps the tail, and limits a scroll position that is now past the top"):
+    val m = conversation(10)
+    assert(ChatStreamApp.resized(m, 80, 12).autoTail)
+    val top  = (1 to 20).foldLeft(m)((acc, _) => stepKey(acc, KeySim.PageUp))
+    val tall = ChatStreamApp.resized(top, 80, 30)
+    assert(tall.scrollOffset == top.scrollOffset - 6)
+    assert(ChatStreamApp.resized(top, 80, 100).autoTail)
 
   // ---- Clear / Quit -------------------------------------------------------
 

@@ -2,16 +2,20 @@ package termflow.tui
 
 import org.scalatest.funsuite.AnyFunSuite
 import termflow.tui.TuiPrelude.*
+import termflow.tui.TuiRuntime.given
 
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.io.Reader
 import java.io.StringReader
 import java.io.StringWriter
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import scala.concurrent.Await
 import scala.concurrent.Future
+import scala.concurrent.duration.*
 
 class TuiRuntimeSpec extends AnyFunSuite:
   private val TestConfig =
@@ -98,6 +102,11 @@ class TuiRuntimeSpec extends AnyFunSuite:
 
     val messageEx = new IllegalArgumentException("boom")
     assert(TuiRuntime.unexpectedMessage(messageEx) == "boom")
+
+  test("startupFailureText keeps line breaks but drops other control characters"):
+    val err = new RuntimeException("bad\u001b]0;t\u0007\r\n  - key\u009b")
+    val nl  = System.lineSeparator()
+    assert(TuiRuntime.startupFailureText(err) == s"TermFlow startup failed: bad]0;t$nl  - key$nl")
 
   test("runtime shutdown closes terminal backend and omits goodbye text"):
     val backend = new TrackingTerminalBackend
@@ -259,6 +268,49 @@ class TuiRuntimeSpec extends AnyFunSuite:
     assert(seen.contains(Msg.Step))
     assert(seen.contains(Msg.Done))
 
+  test("a resize repaints the whole screen, even at an unchanged size and without Sub.TerminalResize"):
+    val frames   = new java.util.concurrent.CopyOnWriteArrayList[String]()
+    val repaints = new java.util.concurrent.CountDownLatch(2)
+
+    // Shrinks and grows back as soon as the first frame is drawn.
+    object Backend extends TerminalBackend:
+      private var listener: Option[() => Unit] = None
+      override def reader: Reader              = new StringReader("")
+      override def writer                      = new StringWriter()
+      override def width: Int                  = 80
+      override def height: Int                 = 24
+      override def close(): Unit               = ()
+      override def onResize(l: () => Unit): Option[() => Unit] =
+        listener = Some(l)
+        Some(() => listener = None)
+      def hasListener: Boolean = listener.nonEmpty
+      override def write(text: String): Unit =
+        if text.contains("hello") then
+          frames.add(text)
+          repaints.countDown()
+          if frames.size == 1 then listener.foreach(_())
+
+    object App extends TuiApp[Int, Unit]:
+      override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        // Exit is only published once both frames are drawn, or on timeout.
+        val stopper = new Thread(() =>
+          repaints.await(2, java.util.concurrent.TimeUnit.SECONDS): Unit
+          ctx.publish(Cmd.Exit)
+        )
+        stopper.setDaemon(true)
+        stopper.start()
+        Tui(0)
+      override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] = Tui(model)
+      override def view(model: Int): RootNode =
+        RootNode(80, 24, List(TextNode(1.x, 1.y, List(Text("hello", Style())))), input = None)
+      override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+    TuiRuntime.run(App, SimpleANSIRenderer(), Backend, TestConfig)
+
+    assert(frames.size == 2)
+    assert(frames.get(1).startsWith(ANSI.clearScreen))
+    assert(!Backend.hasListener)
+
   test("TuiRuntime forwards Cmd.RequestAttention and Cmd.Notify to the backend"):
     final class CapturingBackend extends TerminalBackend:
       val out                     = new StringWriter()
@@ -299,6 +351,45 @@ class TuiRuntimeSpec extends AnyFunSuite:
 
     assert(backend.attentionCalls.get() >= 1, "RequestAttention should reach the backend")
     assert(backend.notifyCalls.get() >= 1, "Notify should reach the backend")
+
+  List[(String, Cmd[Unit])](
+    "RequestAttention"       -> Cmd.RequestAttention,
+    "Notify"                 -> Cmd.Notify("Build", "done"),
+    "NoCmd"                  -> Cmd.NoCmd,
+    "TermFlowErrorCmd"       -> Cmd.TermFlowErrorCmd(TermFlowError.Unexpected("boom")),
+    "GCmd"                   -> Cmd.GCmd(()),
+    "FCmd without onEnqueue" -> Cmd.FCmd(Future.never, (_: Unit) => Cmd.NoCmd, onEnqueue = None),
+    "FCmd with onEnqueue"    -> Cmd.FCmd(Future.never, (_: Unit) => Cmd.NoCmd, onEnqueue = Some(()))
+  ).foreach { (name, cmd) =>
+    test(s"a model returned with $name is drawn without waiting for another command"):
+      val drawn = new java.util.concurrent.CountDownLatch(1)
+
+      object App extends TuiApp[Int, Unit]:
+        override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+          // Exit is only published once the new model is drawn, or on timeout.
+          val stopper = new Thread(() =>
+            drawn.await(2, java.util.concurrent.TimeUnit.SECONDS): Unit
+            ctx.publish(Cmd.Exit)
+          )
+          stopper.setDaemon(true)
+          stopper.start()
+          Tui(0, Cmd.GCmd(()))
+        override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+          if model == 0 then Tui(1, cmd) else Tui(model)
+        override def view(model: Int): RootNode =
+          if model == 1 then drawn.countDown()
+          RootNode(80, 24, children = List.empty, input = None)
+        override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+      TuiRuntime.run(
+        app = App,
+        renderer = new NoopRenderer,
+        terminalBackend = new TestTerminalBackend,
+        config = TestConfig
+      )
+
+      assert(drawn.getCount == 0, s"the model returned with $name was never drawn")
+  }
 
   test("runtime restores cursor and exits alt buffer when render is interrupted"):
     final class StopRuntime extends RuntimeException("stop-runtime")
@@ -517,6 +608,108 @@ class TuiRuntimeSpec extends AnyFunSuite:
       },
       s"a failing FCmd Future should surface as TermFlowError.Unexpected; saw ${captured.get()}"
     )
+
+  /** Runs an app until its first banner is drawn, then exits it through a command, so returning proves the loop survived. */
+  private def bannerOf(
+    logPath: Path,
+    cmd: Cmd[Unit] = Cmd.NoCmd,
+    onUpdate: () => Unit = () => (),
+    onView: () => Unit = () => ()
+  ): TermFlowError =
+    val banner = scala.concurrent.Promise[TermFlowError]()
+
+    object App extends TuiApp[Int, Unit]:
+      override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        ctx.publish(Cmd.FCmd(banner.future, _ => Cmd.Exit, onEnqueue = None))
+        Tui(0, cmd)
+      override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        onUpdate()
+        Tui(model)
+      override def view(model: Int): RootNode =
+        onView()
+        RootNode(80, 24, children = List.empty, input = None)
+      override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+    runLoggingTo(logPath, App, new CapturingRenderer(err => banner.trySuccess(err): Unit))
+    Await.result(banner.future, 10.seconds)
+
+  private def runLoggingTo(logPath: Path, app: TuiApp[Int, Unit], renderer: TuiRenderer): Unit =
+    val config = TestConfig.copy(logging = LoggingConfig(LogPath(logPath)))
+    Await.result(Future(TuiRuntime.run(app, renderer, new TestTerminalBackend, config)), 10.seconds)
+
+  private def newLogPath(): Path = Files.createTempDirectory("termflow-errors").resolve("termflow.log")
+
+  private def logEntries(log: String): Int = log.linesIterator.count(_.contains("[ERROR]"))
+
+  private def boom(): Nothing = throw new IllegalStateException("kaboom")
+
+  List[(String, Path => TermFlowError)](
+    "a throwing update"      -> (bannerOf(_, cmd = Cmd.GCmd(()), onUpdate = () => boom())),
+    "a throwing FCmd mapper" -> (bannerOf(_, cmd = Cmd.FCmd(Future.successful(1), _ => boom(), None))),
+    "a failed FCmd Future"   -> (bannerOf(_, cmd = Cmd.FCmd(Future(boom()), (_: Int) => Cmd.NoCmd, None))),
+    "a throwing view"        -> (bannerOf(_, onView = () => boom())),
+    "an app error with its cause" -> (bannerOf(
+      _,
+      cmd = Cmd.TermFlowErrorCmd(
+        TermFlowError.Unexpected("kaboom", Some(scala.util.Try(boom()).failed.get))
+      )
+    ))
+  ).foreach { (name, run) =>
+    test(s"$name is logged once with its stack trace"):
+      val logPath = newLogPath()
+      assert(SimpleANSIRenderer.formatErrorBanner(run(logPath)) == "Error: kaboom")
+      val log = Files.readString(logPath)
+      assert(logEntries(log) == 1)
+      assert(log.contains("java.lang.IllegalStateException: kaboom"))
+      assert(log.linesIterator.exists(line => line.startsWith("\tat ") && line.contains("TuiRuntimeSpec")))
+  }
+
+  test("an error without a cause is not logged"):
+    val logPath = newLogPath()
+    bannerOf(logPath, cmd = Cmd.TermFlowErrorCmd(TermFlowError.Validation("secret"))): Unit
+    assert(!Files.exists(logPath))
+
+  test("an unwritable log neither stops the app nor hides the banner"):
+    val notADirectory = Files.createTempFile("termflow-errors", ".txt")
+    val err           = bannerOf(notADirectory.resolve("termflow.log"), cmd = Cmd.GCmd(()), onUpdate = () => boom())
+    assert(SimpleANSIRenderer.formatErrorBanner(err) == "Error: kaboom")
+
+  test("a view failure repeated on consecutive frames is logged once"):
+    val logPath = newLogPath()
+    val ctxRef  = new AtomicReference[RuntimeCtx[Unit]]()
+    val banners = new java.util.concurrent.atomic.AtomicInteger(0)
+
+    // Every frame publishes one message, so each model value is drawn exactly once.
+    object App extends TuiApp[Int, Unit]:
+      override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        ctxRef.set(ctx)
+        Tui(0)
+      override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        Tui(model + 1, if model == 5 then Cmd.Exit else Cmd.NoCmd)
+      override def view(model: Int): RootNode =
+        if model == 5 then throw new IllegalArgumentException("other")
+        else if model != 3 then throw new IllegalStateException(s"frame $model")
+        else RootNode(80, 24, children = List.empty, input = None)
+      override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+    val renderer = new TuiRenderer:
+      override def render(
+        textNode: RootNode,
+        err: Option[TermFlowError],
+        terminal: TerminalBackend,
+        renderMetrics: RenderMetrics
+      ): Unit =
+        if err.nonEmpty then banners.incrementAndGet(): Unit
+        ctxRef.get().publish(Cmd.GCmd(()))
+
+    runLoggingTo(logPath, App, renderer)
+
+    assert(banners.get() == 5)
+    val log = Files.readString(logPath)
+    assert(logEntries(log) == 3)
+    assert(log.contains("frame 0"))
+    assert(log.contains("frame 4"), "the same failure is logged again after a frame that worked")
+    assert(log.contains("other"), "a different failure is logged")
 
   test("a Sub raising an exception on its own thread does not kill the runtime"):
     val subFailed = new java.util.concurrent.CountDownLatch(1)

@@ -28,11 +28,18 @@ class LayoutSpec extends AnyFunSuite:
   test("measureVNode on BoxNode returns declared dimensions"):
     assert(Layout.measureVNode(BoxNode(1.x, 1.y, 10, 4, children = Nil)) == (10, 4))
 
-  test("measureVNode on InputNode uses lineWidth when set, prompt length otherwise"):
+  test("measureVNode on InputNode uses lineWidth when set, prompt plus cursor cell otherwise"):
     val boxed = InputNode(1.x, 1.y, "hello", Style(), lineWidth = 20)
     assert(Layout.measureVNode(boxed) == (20, 1))
     val unboxed = InputNode(1.x, 1.y, "hello", Style(), lineWidth = 0)
-    assert(Layout.measureVNode(unboxed) == (5, 1))
+    assert(Layout.measureVNode(unboxed) == (6, 1))
+    assert(Layout.measureVNode(unboxed) == (unboxed.width, unboxed.height))
+
+  test("the cursor cell of an InputNode without a lineWidth does not cover its row sibling"):
+    val row   = Layout.row(gap = 0)(InputNode(1.x, 1.y, "ab", Style()), tn("X")).resolve(Coord(1.x, 1.y))
+    val input = row.collectFirst { case in: InputNode => in }
+    val frame = AnsiRenderer.buildFrame(RootNode(4, 1, row, input))
+    assert(frame.cells(0).map(_.ch).mkString == "ab X")
 
   test("Elem measures to its wrapped VNode"):
     assert(Layout.Elem(tn("hi")).measure == (2, 1))

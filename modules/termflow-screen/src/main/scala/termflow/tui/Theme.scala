@@ -111,6 +111,12 @@ final case class Theme(
       "foreground" -> foreground
     )
 
+  /**
+   * `background` on `primary`, for a cursor, focus or selection that nothing
+   * else marks. Written as reverse video so it still shows without colours.
+   */
+  private[tui] def inverse: Style = Style(fg = primary, bg = background, reverse = true)
+
 object Theme:
 
   /**
@@ -157,7 +163,8 @@ object Theme:
    *
    * Useful as a starting point for apps that want to stay entirely at the
    * terminal's configured palette, or as a null object in tests. Rendering
-   * a `mono` theme emits no SGR escapes at all.
+   * a `mono` theme emits no colour escapes; attributes such as bold and
+   * reverse still emit.
    */
   val mono: Theme = Theme(
     primary = Color.Default,

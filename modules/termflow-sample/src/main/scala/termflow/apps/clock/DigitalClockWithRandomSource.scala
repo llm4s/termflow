@@ -131,9 +131,9 @@ object DigitalClockWithRandomSource:
       val messageRows    = math.max(1, m.messages.length)
 
       def fit(line: String): String =
-        if line.length <= innerWidth then line
-        else if innerWidth <= 3 then line.take(innerWidth)
-        else line.take(innerWidth - 3) + "..."
+        if WCWidth.stringWidth(line) <= innerWidth then line
+        else if innerWidth <= 3 then WCWidth.clipToCells(line, innerWidth)
+        else WCWidth.clipToCells(line, innerWidth - 3) + "..."
 
       val messageNodes =
         if m.messages.isEmpty then

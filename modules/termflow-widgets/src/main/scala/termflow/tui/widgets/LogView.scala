@@ -13,11 +13,11 @@ import termflow.tui.*
  * common live-feed view), positive values scroll back into history.
  *
  * Long lines are wrapped to fit `width` when `wrap = true` (default),
- * or truncated with a trailing `…` when `wrap = false`. Wrapping is
- * computed by [[expand]] (which delegates per line to [[wrapLine]]);
- * the visible window is sliced by [[viewport]].
- * Both helpers are public so apps can pre-compute display lines once
- * per buffer change instead of every frame.
+ * or truncated with a trailing `…` when `wrap = false`. A tab is drawn
+ * as four spaces. Rendering
+ * reads the buffer from the end and stops at the top of the viewport,
+ * so its cost depends on `scrollOffset`, not on the buffer size.
+ * [[displayLineCount]] and [[maxScroll]] read every line.
  *
  * {{{
  * given Theme = Theme.dark
@@ -60,12 +60,26 @@ object LogView:
   )(using theme: Theme): List[VNode] =
     val effectiveWidth  = math.max(1, width)
     val effectiveHeight = math.max(0, height)
-    val displayLines    = expand(lines, effectiveWidth, wrap)
-    val visible         = viewport(displayLines, effectiveHeight, scrollOffset)
-    val rowStyle        = style.getOrElse(Style(fg = theme.foreground))
+    val visible =
+      if wrap then wrappedViewport(lines, effectiveWidth, effectiveHeight, scrollOffset)
+      else viewport(lines, effectiveHeight, scrollOffset).map(truncateLine(_, effectiveWidth))
+    val rowStyle = style.getOrElse(Style(fg = theme.foreground))
     visible.zipWithIndex.toList.map { case (line, i) =>
       TextNode(at.x, at.y + i, List(Text(line, rowStyle)))
     }
+
+  /** `viewport(expand(lines, width, true), height, scrollOffset)`, wrapping only the lines it shows. */
+  private def wrappedViewport(lines: Seq[String], width: Int, height: Int, scrollOffset: Int): Vector[String] =
+    val needed   = height.toLong + math.max(0, scrollOffset)
+    val fromTail = lines.reverseIterator
+    var tail     = List.empty[String]
+    var rows     = 0L
+    while rows < needed && fromTail.hasNext do
+      tail = fromTail.next() :: tail
+      rows += rowCount(tail.head, width)
+    val above = math.max(0L, rows - needed).toInt
+    val shown = tail.iterator.flatMap(wrapLine(_, width)).slice(above, above + height).toVector
+    viewport(shown, height, 0)
 
   /**
    * Expand a raw line buffer into the display-line representation that
@@ -80,25 +94,50 @@ object LogView:
       else acc :+ truncateLine(line, w)
     }
 
-  /** Wrap a single line into chunks of at most `width` columns. */
+  /**
+   * Wrap a single line into chunks of at most `width` cells, never splitting
+   * a surrogate pair or a combining mark from its base. A wide glyph that
+   * cannot fit a one-cell row is shown as a space, and a tab as four spaces.
+   */
   def wrapLine(line: String, width: Int): Vector[String] =
-    val w = math.max(1, width)
-    if line.isEmpty then Vector("")
-    else
-      val builder = Vector.newBuilder[String]
-      var i       = 0
-      while i < line.length do
-        val end = math.min(line.length, i + w)
-        builder += line.substring(i, end)
-        i = end
-      builder.result()
+    val w       = math.max(1, width)
+    val text    = WCWidth.expandTabs(line)
+    val builder = Vector.newBuilder[String]
+    foreachRow(text, w) { (start, end) =>
+      val chunk = text.substring(start, end)
+      builder += (if WCWidth.stringWidth(chunk) > w then " " else chunk)
+    }
+    builder.result()
 
-  /** Truncate a single line to `width`, appending `…` if it doesn't fit. */
+  /** Number of rows [[wrapLine]] returns, without building them. */
+  private def rowCount(line: String, width: Int): Int =
+    var count = 0
+    foreachRow(WCWidth.expandTabs(line), width)((_, _) => count += 1)
+    count
+
+  /** Call `f` with the start and end index of each row of the wrapped `line`. */
+  private inline def foreachRow(line: String, w: Int)(inline f: (Int, Int) => Unit): Unit =
+    var start = 0
+    var i     = 0
+    var cells = 0
+    while i < line.length do
+      val cp      = line.codePointAt(i)
+      val cpWidth = math.max(0, WCWidth.codePointWidth(cp))
+      if i > start && cpWidth > 0 && cells + cpWidth > w then
+        f(start, i)
+        start = i
+        cells = 0
+      cells += cpWidth
+      i += Character.charCount(cp)
+    f(start, line.length)
+
+  /** Truncate a single line to `width`, appending `…` if it doesn't fit. A tab becomes four spaces. */
   def truncateLine(line: String, width: Int): String =
-    val w = math.max(1, width)
-    if line.length <= w then line
+    val w    = math.max(1, width)
+    val text = WCWidth.expandTabs(line)
+    if WCWidth.stringWidth(text) <= w then text
     else if w == 1 then ellipsis
-    else line.substring(0, w - 1) + ellipsis
+    else WCWidth.clipToCells(text, w - 1) + ellipsis
 
   /**
    * Slice `displayLines` into the visible window: `height` lines anchored
@@ -120,7 +159,8 @@ object LogView:
 
   /** Number of display lines `lines` would expand to at this width. */
   def displayLineCount(lines: Seq[String], width: Int, wrap: Boolean): Int =
-    expand(lines, width, wrap).size
+    if wrap then lines.foldLeft(0)((count, line) => count + rowCount(line, math.max(1, width)))
+    else lines.size
 
   /**
    * Maximum scroll offset for `lines` at this viewport size. Apps can
@@ -133,7 +173,8 @@ object LogView:
    * Map a `MouseEvent.Scroll` to a `LogView` scroll delta (negative for
    * up / older lines, positive for down / newer lines), provided the
    * scroll happened inside the viewport rectangle. Horizontal scroll
-   * (`Left` / `Right`) is ignored.
+   * (`Left` / `Right`) is ignored. `scrollOffset` counts up from the
+   * tail, so subtract the delta from it.
    *
    * Apps wire this into their `update`:
    *
@@ -141,7 +182,9 @@ object LogView:
    * case Msg.Key(InputKey.Mouse(ev)) =>
    *   val viewportRect = LogView.Viewport(at, width, height)
    *   LogView.scrollDelta(ev, viewportRect) match
-   *     case Some(d) => Tui(scrollBy(model, d))
+   *     case Some(d) =>
+   *       val max = LogView.maxScroll(model.lines, width, height, wrap = true)
+   *       model.copy(scrollOffset = (model.scrollOffset - d).max(0).min(max)).tui
    *     case None    => model.tui
    * }}}
    *

@@ -298,8 +298,9 @@ object UnicodeInputDemo:
         val y = msgStartY + i
         if i < pad then text(2, y, " " * innerW)
         else
-          val line    = visible(i - pad)
-          val display = if line.length <= innerW then line else line.take(innerW - 3) + "..."
+          val line = visible(i - pad)
+          val display =
+            if WCWidth.stringWidth(line) <= innerW then line else WCWidth.clipToCells(line, innerW - 3) + "..."
           text(2, y, s" $display", Style(fg = White))
       }.toList
 
@@ -332,40 +333,14 @@ object UnicodeInputDemo:
           cursor = composerVisible.cursorCol,
           lineWidth = composerWidth
         )
-      def clipToWidth(text: String, maxWidth: Int): String =
-        if maxWidth <= 0 then ""
-        else
-          val sb        = new StringBuilder
-          var i         = 0
-          var w         = 0
-          var truncated = false
-          while i < text.length && w < maxWidth do
-            val cp = text.codePointAt(i)
-            val cw = WCWidth.codePointWidth(cp)
-            if cw > 0 then
-              if w + cw > maxWidth then
-                truncated = true
-                i = text.length
-              else
-                sb.append(new String(Character.toChars(cp)))
-                w += cw
-                i += Character.charCount(cp)
-            else i += Character.charCount(cp)
-          if truncated && maxWidth > 0 then sb.append("…")
-          sb.toString
 
-      def padToWidth(text: String, width: Int): String =
-        val clipped = clipToWidth(text, width)
-        val pad     = math.max(0, width - WCWidth.stringWidth(clipped))
-        clipped + (" " * pad)
-
-      val composerRows = {
+      val composerRows =
         val top    = composerVisible.scrollTop
         val bottom = math.min(m.composer.lines.size, top + 4)
         (top until bottom).toList.flatMap { rowIdx =>
           if rowIdx == composerVisible.cursorRow then Nil
           else
-            val rowText = padToWidth(m.composer.lines(rowIdx), composerWidth)
+            val rowText = WCWidth.fitToCells(m.composer.lines(rowIdx), composerWidth)
             List(
               TextNode(
                 composerInputX.x,
@@ -374,7 +349,6 @@ object UnicodeInputDemo:
               )
             )
         }
-      }
 
       RootNode(
         width = w,

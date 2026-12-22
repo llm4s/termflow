@@ -4,11 +4,11 @@
 >
 > Stages 1–3 are complete. Stage 4 (1.0 stabilisation) is nearly done:
 > §3.2 (sample apps), §3.3 (killer demo, hosted in `llm4s`), §3.4 (Grid
-> + Border layouts), and §3.5 (migration guide — "no migration needed
-> for 0.2.x → 1.0") have all landed, and §4.1 / §4.3 / §4.4 / §4.5 /
-> §4.6 / §4.7 / §4.8 / §4.9 / §4.10 of the pre-1.0 release-hardening
-> checklist are closed. **§4.2 (release-doc sweep) is the last open
-> item before cutting `v1.0.0-RC1`.** MiMa (§3.1) was deferred to the
+> + Border layouts), and §3.5 (migration guide) have all landed, and
+> §4.1 / §4.3 / §4.4 / §4.5 / §4.6 / §4.7 / §4.8 / §4.9 / §4.10 of the
+> pre-1.0 release-hardening checklist are closed. **§4.2 (release-doc
+> sweep) is the last open item before cutting `v1.0.0-RC1`.** MiMa
+> (§3.1) was deferred to the
 > post-1.0 cycle (baseline = 1.0.0).
 >
 > This document is forward-looking: it describes the work *left*, not
@@ -94,12 +94,12 @@ subsequent release (`1.0.x`, `1.1.0`, …) is checked.
 
 Why the change:
 
-- 0.2.0 is already API-stable, so the 0.2.0 → 1.0 filter list would
-  mostly be noise.
+- Minor releases before 1.0 may include breaking changes, so there is no
+  fixed baseline to check against yet.
 - Avoids the bookkeeping cost of maintaining
   `mimaBinaryIssueFilters` during the 0.2.x → 1.0 window.
 - Removes the chicken-and-egg between §3.1 and §3.5 — see §3.5 for
-  the simplified migration-guide stance.
+  how the migration guide is kept.
 
 Plan once 1.0 ships:
 
@@ -158,8 +158,6 @@ For 1.0:
 
 - Walk the public API by hand, note any intentional breaks, and write
   before/after recipes for each.
-- If nothing broke, collapse the page to "no migration needed; 1.0 is
-  source-compatible with 0.2.0."
 - Once §3.1 is wired post-1.0, future entries are driven by MiMa
   filters as originally intended.
 
@@ -170,8 +168,8 @@ For 1.0:
 - ☑ Sample app count ≥ 20 (22 today, including `tree`, `editor`, `chat`).
 - ☑ `Layout.Grid` + `Layout.Border` shipped (§3.4).
 - ☑ Migration guide populated — `docs/reference/migration.md` carries
-  the explicit "no migration needed for 0.2.x → 1.0" statement plus the
-  additive-changes catalogue (§3.5 / §4.3).
+  the breaking changes per release plus a catalogue of additions
+  (§3.5 / §4.3).
 - ☑ README headline screenshot is the llm4s chat client (§3.3 — demo
   hosted in `llm4s`, screenshot + link in this README).
 - ☑ Pre-1.0 release-hardening checklist complete (§4) — interim
@@ -204,17 +202,14 @@ shows the rendered banner and the testkit hook.
 Every copy-pasteable coordinate in the published docs has been bumped
 from `0.2.0` to the current released baseline (`0.4.0`): README quick-
 start, all four layer guides, the testkit guide, the install page, the
-Hello-World tutorial, and the API reference module table. Migration
-notes acknowledge `0.2.0 / 0.3.0 / 0.4.0 → 1.0` as the no-migration
-window, and the new reduced-motion entry is catalogued. The roadmap
+Hello-World tutorial, and the API reference module table. The new
+reduced-motion entry is catalogued in the migration notes. The roadmap
 headline now reads `Current release: 0.4.0`. Release-instructions still
 describe the `v[0-9]*` tag path, which already covers `v1.0.0`.
 
 A second, narrower sweep happens at 1.0 tag time: bump every `0.4.0` →
-`1.0.0`, drop the "no migration needed" wrapper from `migration.md`
-(or re-cast it as historical), and update the §2 "Current state"
-heading. That bump is mechanical — same files, same patterns — and is
-deferred to the release PR rather than landed pre-emptively, so the
+`1.0.0`, and update the §2 "Current state" heading. That bump is
+mechanical — same files, same patterns — and is deferred to the release PR rather than landed pre-emptively, so the
 coordinates always reflect what's actually on Maven Central.
 
 Historical mentions of `0.2.0` / `0.3.0` are kept in places where they
@@ -233,8 +228,7 @@ in the docs were corrected (`Cmd.asyncResult`, `Sub.TerminalResize`,
 `Cmd.FCmd` in the file-picker recipe, orphaned `Layout.column` block
 in the full-screen-layout recipe). `Cmd.RequestAttention` and
 `Cmd.Notify` are now reflected in the app-layer Cmd table.
-`docs/reference/migration.md` is populated with the explicit
-no-migration-required statement plus a catalogue of additive changes
+`docs/reference/migration.md` is populated with a catalogue of additions
 since 0.2.0. `mdbook build` (with linkcheck) is green. SPI markers on
 `TuiRenderer` / `CmdConsumer` / `CmdBus` / `EventSink` / `EventSource`
 were already in place; any further Scaladoc polish belongs in §4.8.
@@ -255,7 +249,8 @@ vs Fill-expands comparison.
 
 `docs/cookbook/rolling-console.md` walks the Claude-Code / Cursor-style
 transcript pattern end-to-end: model shape (`Vector[String]` buffer +
-`scrollOffset` + `autoTail`), auto-tail logic, key routing (Arrow /
+`scrollOffset`, counted up from the newest row, with `0` meaning
+auto-tail), holding the view while scrolled up, key routing (Arrow /
 PageUp / PageDown / `End` / Ctrl+C), mouse-wheel scrollback through
 `LogView.scrollDelta`, view composition with `LogView` + an `InputNode`
 prompt, and the `Layout.Border` alternative for resize-clean layouts.

@@ -1,21 +1,23 @@
 # Stream output into a scrollback view
 
 `LogView` is a stateless renderer that takes a `Seq[String]` and a
-`scrollOffset`. The app owns the buffer and decides whether to
-auto-tail (stay pinned to the latest line) or pause (when the user
-has scrolled up).
+`scrollOffset`, counted in display rows up from the newest one: `0`
+shows the tail, `maxScroll` the oldest text. The app owns the buffer
+and decides whether to auto-tail (stay pinned to the latest line) or
+pause (when the user has scrolled up).
 
 This pattern fits any streaming source: LLM tokens, build output,
 log tails, network frames.
 
 ## Pattern
 
-1. Hold the buffer (`Vector[String]`) plus a `scrollOffset` and an
-   `autoTail: Boolean` flag on the model.
+1. Hold the buffer (`Vector[String]`) plus a `scrollOffset` on the
+   model. Offset `0` means auto-tail.
 2. As new lines arrive (via `Cmd.GCmd(NewLine(...))` or
-   `Sub.Every` polling), append to the buffer; if `autoTail` is set,
-   bump `scrollOffset` to keep the bottom in view.
-3. ArrowUp / ArrowDown adjust `scrollOffset` and toggle `autoTail`.
+   `Sub.Every` polling), append to the buffer. At offset `0` the view
+   follows by itself; otherwise add the new rows to `scrollOffset`, so
+   the text on screen stays put.
+3. ArrowUp adds to `scrollOffset`, ArrowDown subtracts from it.
 
 ## Code
 
@@ -24,14 +26,20 @@ import termflow.tui.widgets
 
 final case class Model(
   buffer:       Vector[String],
-  scrollOffset: Int,
-  autoTail:     Boolean
+  scrollOffset: Int              // display rows up from the newest
 ):
+  def autoTail: Boolean = scrollOffset == 0
+
+  def scrollTo(offset: Int, viewW: Int, viewH: Int): Model =
+    val maxScr = widgets.LogView.maxScroll(buffer, viewW, viewH, wrap = true)
+    copy(scrollOffset = math.max(0, math.min(maxScr, offset)))
+
   def append(line: String, viewW: Int, viewH: Int): Model =
-    val nextBuf  = (buffer :+ line).takeRight(2000)   // bound the history
-    val maxScr   = widgets.LogView.maxScroll(nextBuf, viewW, viewH, wrap = true)
-    val nextScr  = if autoTail then maxScr else math.min(scrollOffset, maxScr)
-    copy(buffer = nextBuf, scrollOffset = nextScr)
+    val next = copy(buffer = (buffer :+ line).takeRight(2000))   // bound the history
+    if autoTail then next
+    else
+      val added = widgets.LogView.displayLineCount(Seq(line), viewW, wrap = true)
+      next.scrollTo(scrollOffset + added, viewW, viewH)
 
 enum Msg:
   case TokenArrived(text: String)
@@ -39,21 +47,12 @@ enum Msg:
   case Down
 
 def update(m: Model, msg: Msg, ctx: RuntimeCtx[Msg]): Tui[Model, Msg] =
+  val viewW = ctx.terminal.width - 4
+  val viewH = 16
   msg match
-    case Msg.TokenArrived(t) =>
-      m.append(t, viewW = ctx.terminal.width - 4, viewH = 16).tui
-
-    case Msg.Up =>
-      val maxScr = widgets.LogView.maxScroll(m.buffer, ctx.terminal.width - 4, 16, true)
-      m.copy(
-        scrollOffset = math.max(0, m.scrollOffset - 1),
-        autoTail     = false
-      ).tui
-
-    case Msg.Down =>
-      val maxScr = widgets.LogView.maxScroll(m.buffer, ctx.terminal.width - 4, 16, true)
-      val next   = math.min(maxScr, m.scrollOffset + 1)
-      m.copy(scrollOffset = next, autoTail = next == maxScr).tui
+    case Msg.TokenArrived(t) => m.append(t, viewW, viewH).tui
+    case Msg.Up              => m.scrollTo(m.scrollOffset + 1, viewW, viewH).tui
+    case Msg.Down            => m.scrollTo(m.scrollOffset - 1, viewW, viewH).tui
 
 def view(m: Model): RootNode =
   given Theme = Theme.dark
@@ -78,16 +77,17 @@ def view(m: Model): RootNode =
   *partial-line* string on the side and only append to `buffer` when
   you see a `\n`. Otherwise every token becomes its own row.
 - **Auto-tail toggles automatically.** When the user scrolls back to
-  the bottom (offset == maxScroll), `Down` flips `autoTail = true`
-  again — the convention every chat client uses.
+  the bottom, the offset is `0` and `autoTail` is true again — the
+  convention every chat client uses.
 - **Dropping `wrap = true`** truncates rather than wrapping; the
   `maxScroll` math still works either way.
 - **Mouse-wheel scrollback.** Wire mouse events through
   `LogView.scrollDelta(event, viewport, ticksPerDetent)` — it returns
   `Some(delta)` only when the scroll lands inside the viewport rectangle
   you describe with `LogView.Viewport(at, width, height)`. Reuse the
-  same `at` / `width` / `height` you passed to `LogView.apply`, and feed
-  the returned delta into the same scroll-update path the keyboard uses.
+  same `at` / `width` / `height` you passed to `LogView.apply`, and
+  subtract the returned delta from `scrollOffset`: it is negative for a
+  wheel turned up, towards older text.
   Outside-the-viewport events return `None` so a wheel hovering over the
   prompt or the status row won't accidentally page through history.
   Default `ticksPerDetent = 3` matches the speed terminal users expect;

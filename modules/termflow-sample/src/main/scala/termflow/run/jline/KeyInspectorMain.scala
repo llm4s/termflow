@@ -27,14 +27,14 @@ object KeyInspectorMain:
           val line = key.toString
           history = line :: history.take(20)
           key match
-            case KeyDecoder.InputKey.Escape =>
+            case KeyDecoder.InputKey.Escape | KeyDecoder.InputKey.Ctrl('C') =>
               running = false
             case _ =>
               ()
 
       clearScreen()
       println("KeyInspector – press keys to see decoded InputKey")
-      println("Press Escape to exit.")
+      println("Press Escape or Ctrl+C to exit.")
       println()
       println("Last key:")
       history.headOption.foreach(k => println(s"  $k"))

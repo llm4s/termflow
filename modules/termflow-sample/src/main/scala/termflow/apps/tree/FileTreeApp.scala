@@ -253,8 +253,7 @@ object FileTreeApp:
       selectedIndex = m.selectedIndex,
       render = (n: FsNode) => labelFor(n, m.root),
       at = treeOrigin,
-      indentWidth = indentWidth,
-      unicode = true
+      indentWidth = indentWidth
     )
 
     val detailsLines: List[VNode] = details(m) match
@@ -280,7 +279,7 @@ object FileTreeApp:
             List(TextNode(1.x, 4.y, List(why.text(fg = Theme.dark.secondary))))
           case DetailsPreview.Lines(lines) =>
             lines.zipWithIndex.toList.map { case (line, i) =>
-              TextNode(1.x, (4 + i).y, List(line.take(120).text))
+              TextNode(1.x, (4 + i).y, List(WCWidth.clipToCells(line, 120).text))
             }
         header :: sizeLine :: previewLines
 

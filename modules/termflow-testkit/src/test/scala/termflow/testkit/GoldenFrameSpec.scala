@@ -41,6 +41,11 @@ class GoldenFrameSpec extends AnyFunSuite:
     assert(diff.contains("actual:   |dXf|"))
     assert(diff.contains("^"))
 
+  test("describeDiff puts the arrow at the display column after wide text"):
+    val diff = GoldenFrame.describeDiff("|中a|", "|中b|")
+    // 14 label cells, then "|" (1) and "中" (2).
+    assert(diff.linesIterator.contains(" " * 17 + "^"), diff)
+
   test("describeDiff handles missing trailing lines"):
     val expected = "a\nb\nc\n"
     val actual   = "a\nb\n"

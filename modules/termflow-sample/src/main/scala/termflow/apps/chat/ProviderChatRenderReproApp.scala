@@ -268,19 +268,19 @@ object ProviderChatRenderReproApp:
         val current = new StringBuilder
         words.foreach { word =>
           val candidate = if current.isEmpty then word else s"${current.toString} $word"
-          if candidate.length <= width then
+          if WCWidth.stringWidth(candidate) <= width then
             current.clear()
             current.append(candidate)
           else if current.nonEmpty then
             lines += current.toString
             current.clear()
-            if word.length <= width then current.append(word)
+            if WCWidth.stringWidth(word) <= width then current.append(word)
             else
-              val chunks = word.grouped(math.max(1, width - 1)).toList
+              val chunks = widgets.LogView.wrapLine(word, width - 1)
               chunks.dropRight(1).foreach(chunk => lines += chunk)
               current.append(chunks.last)
           else
-            val chunks = word.grouped(math.max(1, width - 1)).toList
+            val chunks = widgets.LogView.wrapLine(word, width - 1)
             chunks.dropRight(1).foreach(chunk => lines += chunk)
             current.append(chunks.last)
         }
@@ -288,14 +288,7 @@ object ProviderChatRenderReproApp:
         lines.toList
 
   private def fixedWidth(text: String, width: Int): String =
-    val clipped = truncate(text, width)
-    if width <= 0 then "" else clipped.padTo(width, ' ')
-
-  private def truncate(text: String, width: Int): String =
-    if width <= 0 then ""
-    else if text.length <= width then text
-    else if width == 1 then "…"
-    else text.take(width - 1) + "…"
+    WCWidth.fitToCells(widgets.LogView.truncateLine(text, width), width)
 
   private def overflowLine(hiddenLines: Int, area: String): String =
     s"... $hiddenLines more line(s) hidden in $area; enlarge terminal for more"

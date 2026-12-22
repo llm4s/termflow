@@ -46,8 +46,9 @@ final case class RootNode(
 )
 ```
 
-Every render produces a `RootNode`. `AnsiRenderer.render(prev, next)`
-diffs the two and emits the ANSI patch.
+Every render produces a `RootNode`. `AnsiRenderer.buildFrame(root)` draws
+it into a frame, and `AnsiRenderer.diff(prev, next)` emits the ANSI patch
+between two frames.
 
 A few invariants:
 
@@ -59,6 +60,10 @@ A few invariants:
   `Layout.Row` instead and attach the box as a sibling.
 - **Only the topmost `InputNode` is live.** It carries the hardware
   cursor position. Nested input nodes are drawn but inert.
+
+- **A tab is four cells wide.** It is drawn as four spaces, not up to a
+  tab stop, and `WCWidth.stringWidth` counts it so. Other control
+  characters are dropped.
 
 > File: `modules/termflow-screen/src/main/scala/termflow/tui/vdom.scala`.
 

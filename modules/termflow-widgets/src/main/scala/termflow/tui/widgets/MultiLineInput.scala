@@ -15,16 +15,18 @@ import termflow.tui.TuiPrelude.*
  *
  * Cursor navigation is **grapheme-aware** within a line: arrow keys
  * step over surrogate pairs and combining marks as one unit, mirroring
- * the single-line `Prompt`. The cursor is stored in UTF-16 code-unit
- * offsets to match the underlying `String` model — apps composing with
- * other text APIs can pass it straight through.
+ * the single-line `Prompt`, and Up/Down keep the display column. The
+ * cursor is stored in UTF-16 code-unit offsets to match the underlying
+ * `String` model — apps composing with other text APIs can pass it
+ * straight through.
  *
  * The widget renders one `TextNode` per visible row. The cursor row
  * uses a reverse-video cell so the caret is visible without having to
  * commandeer the hardware cursor — same approach as
  * [[termflow.tui.widgets.TextField]]. Lines too wide for the viewport
  * are clipped with a trailing `…`; vertical scrolling lifts the top
- * row off-screen when the cursor moves below the visible window.
+ * row off-screen when the cursor moves below the visible window. A tab
+ * is drawn as four spaces.
  *
  * The widget is purely presentational. State lives in the calling app:
  *
@@ -45,6 +47,9 @@ import termflow.tui.TuiPrelude.*
  * change.
  */
 object MultiLineInput:
+
+  /** Terminals commonly send the line breaks inside a paste as `\r`. */
+  private val LineBreak = "\\r\\n|\\r|\\n"
 
   /**
    * Editor state.
@@ -83,7 +88,7 @@ object MultiLineInput:
 
     /** Initial state seeded with `text`, cursor at the end. */
     def of(text: String): State =
-      val lines   = if text.isEmpty then Vector("") else text.split("\n", -1).toVector
+      val lines   = if text.isEmpty then Vector("") else text.split(LineBreak, -1).toVector
       val lastRow = lines.size - 1
       val lastCol = lines.last.length
       State(lines, cursorRow = lastRow, cursorCol = lastCol)
@@ -166,13 +171,13 @@ object MultiLineInput:
       case InputKey.ArrowUp =>
         if s.cursorRow > 0 then
           val above = s.lines(s.cursorRow - 1)
-          (clamp(s.copy(cursorRow = s.cursorRow - 1, cursorCol = math.min(s.cursorCol, above.length))), None)
+          (clamp(s.copy(cursorRow = s.cursorRow - 1, cursorCol = sameCell(s, above))), None)
         else (s, None)
 
       case InputKey.ArrowDown =>
         if s.cursorRow < s.lines.size - 1 then
           val below = s.lines(s.cursorRow + 1)
-          (clamp(s.copy(cursorRow = s.cursorRow + 1, cursorCol = math.min(s.cursorCol, below.length))), None)
+          (clamp(s.copy(cursorRow = s.cursorRow + 1, cursorCol = sameCell(s, below))), None)
         else (s, None)
 
       case InputKey.Home =>
@@ -194,7 +199,7 @@ object MultiLineInput:
       case InputKey.Paste(text) =>
         if text.isEmpty then (s, None)
         else
-          val pasteLines = text.split("\n", -1).toVector
+          val pasteLines = text.split(LineBreak, -1).toVector
           val curLine    = s.currentLine
           val before     = curLine.substring(0, s.cursorCol)
           val after      = curLine.substring(s.cursorCol)
@@ -266,21 +271,21 @@ object MultiLineInput:
     val viewEnd   = math.min(s.lines.size, viewBegin + height)
     val style     = Style(fg = theme.foreground, bg = theme.background)
 
-    val cursorStyle = Style(fg = theme.background, bg = theme.primary)
+    val cursorStyle = theme.inverse
     val rows = (viewBegin until viewEnd).toList.map { rowIdx =>
       val viewRow  = rowIdx - viewBegin
       val rowAt    = Coord(at.x, at.y + viewRow)
       val isCursor = rowIdx == s.cursorRow
-      val text     = s.lines(rowIdx)
       if isCursor then
         // Render the cursor row as a TextNode with a reverse-video cell
         // at the cursor column. Same pattern as TextField — the renderer
         // needs no help and the cursor stays visible inside any embedding.
-        renderCursorRow(text, s.cursorCol, width, rowAt, style, cursorStyle)
+        renderCursorRow(s.lines(rowIdx), s.cursorCol, width, rowAt, style, cursorStyle)
       else
+        val text = WCWidth.expandTabs(s.lines(rowIdx))
         val clipped =
           if WCWidth.stringWidth(text) <= width then text
-          else clipToWidth(text, math.max(1, width - 1)) + "…"
+          else WCWidth.clipToCells(text, math.max(1, width - 1)) + "…"
         TextNode(rowAt.x, rowAt.y, List(Text(clipped, style)))
     }
     rows
@@ -292,6 +297,11 @@ object MultiLineInput:
     else if s.cursorRow < s.scrollTop then s.copy(scrollTop = s.cursorRow)
     else if s.cursorRow >= s.scrollTop + height then s.copy(scrollTop = s.cursorRow - height + 1)
     else s
+
+  /** Column in `target` of the grapheme at the cursor's display column, or the end if `target` is narrower. */
+  private def sameCell(s: State, target: String): Int =
+    val col = WCWidth.clipToCells(target, WCWidth.stringWidth(s.currentLine.substring(0, s.cursorCol))).length
+    if col < target.length then Grapheme.previousBoundary(target, col + 1) else col
 
   /** Clamp the cursor and scroll to valid ranges given `lines`. */
   private def clamp(state: State): State =
@@ -305,19 +315,24 @@ object MultiLineInput:
 
   /**
    * Build the cursor row's TextNode with a reverse-video cell at the
-   * cursor's UTF-16 position. Mirrors [[widgets.TextField]]'s caret
-   * approach so embedded use stays straightforward.
+   * cursor's UTF-16 position, scrolled horizontally to exactly
+   * `viewportWidth` cells (at least 1). Shared with [[widgets.TextField]].
    */
-  private def renderCursorRow(
-    text: String,
+  private[widgets] def renderCursorRow(
+    line: String,
     cursorCol: Int,
     viewportWidth: Int,
     at: Coord,
     base: Style,
     cursorStyle: Style
   ): VNode =
-    val width = math.max(1, viewportWidth)
-    val cur   = math.max(0, math.min(text.length, cursorCol))
+    val width   = math.max(1, viewportWidth)
+    val clamped = math.max(0, math.min(line.length, cursorCol))
+    // Step back to the start of the grapheme, so a cursor inside one never splits it.
+    val lineCur = if clamped < line.length then Grapheme.previousBoundary(line, clamped + 1) else clamped
+    // A cursor on a tab is drawn on the first of its cells.
+    val text = WCWidth.expandTabs(line)
+    val cur  = WCWidth.expandTabs(line.substring(0, lineCur)).length
 
     // The cursor row, unlike the other rows, used to emit the entire line
     // verbatim — so a line longer than the viewport overflowed `width`
@@ -329,18 +344,25 @@ object MultiLineInput:
     // Pin the cursor to the right edge once the text to its left overflows,
     // reserving enough columns for the (possibly wide) cursor glyph.
     val startCell = math.max(0, cursorCell - math.max(0, width - cursorCharWidth))
-    val startIdx  = charIndexAtCell(text, startCell)
+    // Combining marks of a glyph that was scrolled off go with it.
+    val startIdx =
+      if startCell == 0 then 0 else skipZeroWidth(text, WCWidth.charIndexAtCell(text, startCell))
 
-    val before = clipToWidth(text.substring(startIdx, cur), width)
+    val before = WCWidth.clipToCells(text.substring(math.min(startIdx, cur), cur), width)
     val rest   = text.substring(cur)
     val (cursorChar, afterRaw) =
       if rest.isEmpty then (" ", "")
       else
-        val n = java.lang.Character.charCount(rest.codePointAt(0))
-        (rest.substring(0, n), rest.substring(n))
+        val cp = rest.codePointAt(0)
+        val n  = skipZeroWidth(rest, java.lang.Character.charCount(cp))
+        val w  = WCWidth.codePointWidth(cp)
+        // A control or zero-width character would hide the cursor, and a glyph
+        // wider than the row would overflow it.
+        val glyph = if w < 1 || w > width then " " else rest.substring(0, n)
+        (glyph, rest.substring(n))
 
     val usedCells = WCWidth.stringWidth(before) + WCWidth.stringWidth(cursorChar)
-    val after     = clipToWidth(afterRaw, math.max(0, width - usedCells))
+    val after     = WCWidth.clipToCells(afterRaw, math.max(0, width - usedCells))
     // Pad out to the viewport so the reverse-video cell stays visible even
     // when the (clipped) content is shorter than the row.
     val pad    = math.max(0, width - usedCells - WCWidth.stringWidth(after))
@@ -355,41 +377,8 @@ object MultiLineInput:
       )
     )
 
-  /**
-   * Truncate `text` so that the rendered cell width is at most
-   * `maxWidth`. Used by the renderer for non-cursor rows that are too
-   * wide for the viewport.
-   */
-  private def clipToWidth(text: String, maxWidth: Int): String =
-    if maxWidth <= 0 then ""
-    else
-      val sb = new StringBuilder
-      var w  = 0
-      var i  = 0
-      while i < text.length do
-        val cp  = text.codePointAt(i)
-        val cw  = WCWidth.codePointWidth(cp)
-        val n   = java.lang.Character.charCount(cp)
-        val add = math.max(0, cw)
-        if w + add > maxWidth then return sb.toString
-        sb.append(text.substring(i, i + n))
-        w += add
-        i += n
-      sb.toString
-
-  /**
-   * Smallest UTF-16 index `i` such that `WCWidth.stringWidth(text.take(i))`
-   * is at least `targetCells`. Translates a desired horizontal scroll column
-   * back to a code-point boundary (never splitting a wide glyph or surrogate
-   * pair). For pure-ASCII input this returns `targetCells`.
-   */
-  private def charIndexAtCell(text: String, targetCells: Int): Int =
-    if targetCells <= 0 then 0
-    else
-      var w = 0
-      var i = 0
-      while i < text.length && w < targetCells do
-        val cp = text.codePointAt(i)
-        w += math.max(0, WCWidth.codePointWidth(cp))
-        i += java.lang.Character.charCount(cp)
-      i
+  /** First index at or after `from` that does not hold a zero-width code point. */
+  private def skipZeroWidth(s: String, from: Int): Int =
+    var i = from
+    while i < s.length && WCWidth.codePointWidth(s.codePointAt(i)) == 0 do i += Character.charCount(s.codePointAt(i))
+    i

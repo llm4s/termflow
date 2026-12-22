@@ -159,7 +159,9 @@ object Color:
  * [[strikethrough]], [[blink]]) are gated by
  * [[Capabilities.extendedStyles]]: on terminals that don't claim support for
  * them, the renderer silently strips the SGR codes rather than emitting
- * sequences a primitive terminal would render literally. [[bold]] and
+ * sequences a primitive terminal would render literally. [[reverse]] falls
+ * back to swapped colours, or to an underline when there is no colour to
+ * swap, because it often marks a cursor or a selection. [[bold]] and
  * [[underline]] always emit — they are universally supported.
  *
  * @param fg Foreground colour. [[Color.Default]] leaves it unset.
@@ -308,7 +310,7 @@ enum VNode:
     case TextNode(_, _, _)                => 1
     case BoxNode(_, _, width, _, _, _, _) => width
     case InputNode(_, _, prompt, _, _, lineWidth, _) =>
-      if lineWidth > 0 then lineWidth else prompt.length + 1
+      if lineWidth > 0 then lineWidth else WCWidth.stringWidth(prompt) + 1
 
   /** Height of this node in cells. Always `1` for text and input nodes. */
   def height: Int = this match

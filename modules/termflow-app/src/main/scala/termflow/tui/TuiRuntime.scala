@@ -38,6 +38,9 @@ trait TuiRenderer:
     renderMetrics: RenderMetrics
   ): Unit
 
+  /** Draw the whole screen in the next [[render]]: a resize may have dropped cells. Thread-safe. */
+  private[tui] def requestRepaint(): Unit = ()
+
 /**
  * Runtime context providing access to terminal and command publishing.
  *
@@ -112,20 +115,17 @@ final class LocalCmdBus[Msg](val terminal: TerminalBackend, val config: TermFlow
   override def take(): Cmd[Msg]                       = queue.take()
   override def poll(timeoutMillis: Long): Option[Cmd[Msg]] =
     Option(queue.poll(timeoutMillis, TimeUnit.MILLISECONDS))
-  override def registerSub(sub: Sub[Msg]): Sub[Msg] = {
+  override def registerSub(sub: Sub[Msg]): Sub[Msg] =
     subscriptions.add(sub): Unit
     // Start any deferred-start machinery (e.g. Sub.Every's scheduler).
     // Eagerly-started subs override `start` as a no-op, so this is safe
     // for every existing implementation.
     sub.start()
     sub
-  }
   override def cancelAllSubscriptions(): Unit =
     subscriptions.forEach { sub =>
       try sub.cancel()
-      catch {
-        case _: Throwable => ()
-      }
+      catch case _: Throwable => ()
     }
 
 object TuiRuntime:
@@ -137,6 +137,12 @@ object TuiRuntime:
 
   private[tui] def unexpectedMessage(e: Throwable): String =
     Option(e.getMessage).filter(_.trim.nonEmpty).getOrElse(e.getClass.getSimpleName)
+
+  /** Line breaks are kept because config errors list one problem per line. */
+  private[tui] def startupFailureText(e: Throwable): String =
+    s"TermFlow startup failed: ${unexpectedMessage(e)}".linesIterator
+      .map(WCWidth.stripControls(_) + System.lineSeparator())
+      .mkString
 
   /**
    * Run a TUI application, loading configuration from the environment.
@@ -174,7 +180,7 @@ object TuiRuntime:
           config = config
         )
       case Failure(err) =>
-        terminalBackend.write(s"TermFlow startup failed: ${unexpectedMessage(err)}${System.lineSeparator()}")
+        terminalBackend.write(startupFailureText(err))
         terminalBackend.flush()
         terminalBackend.close()
 
@@ -227,6 +233,13 @@ object TuiRuntime:
     terminalBackend.flush()
     Runtime.getRuntime.addShutdownHook(shutdownHook)
 
+    // A terminal that shrinks and grows back has lost cells although its size is unchanged. Registered before
+    // `app.init`, so a backend that keeps only the last listener still serves the app's `Sub.TerminalResize`.
+    val stopResizeListener = terminalBackend.onResize { () =>
+      renderer.requestRepaint()
+      bus.publish(Cmd.NoCmd)
+    }
+
     try
       // Build initial model and command using the provided runtime context
       val initial: Tui[Model, Msg] = app.init(bus)
@@ -237,6 +250,19 @@ object TuiRuntime:
       var shouldRender                      = false
       var shouldExit                        = false
       var lastRenderAtNanos                 = 0L
+      // Class and stack trace of the previous frame's `view` failure, so a view that keeps failing is logged once.
+      var lastViewFailure: Option[(Class[?], Seq[StackTraceElement])] = None
+
+      def unexpected(e: Throwable): TermFlowError =
+        TermFlowError.Unexpected(unexpectedMessage(e), Some(e))
+
+      // Only called on the loop thread. A failed log write is ignored: the banner still shows.
+      def showError(err: TermFlowError): Unit =
+        err match
+          case TermFlowError.Unexpected(_, Some(cause)) => frameworkLog.error(cause): Unit
+          case _                                        => ()
+        pendingErr = Some(err)
+        shouldRender = true
 
       def processCommand(cmd: Cmd[Msg]): Unit =
         cmd match
@@ -244,8 +270,7 @@ object TuiRuntime:
             shouldExit = true
 
           case Cmd.TermFlowErrorCmd(err) =>
-            pendingErr = Some(err)
-            shouldRender = true
+            showError(err)
 
           case Cmd.NoCmd =>
             shouldRender = true
@@ -259,10 +284,7 @@ object TuiRuntime:
               val next: Tui[Model, Msg] = app.update(model, g, bus)
               model = next.model
               bus.publish(next.cmd)
-            catch
-              case NonFatal(e) =>
-                pendingErr = Some(TermFlowError.Unexpected(unexpectedMessage(e), Some(e)))
-                shouldRender = true
+            catch case NonFatal(e) => showError(unexpected(e))
 
           case Cmd.FCmd(task, toCmd, onEnqueue) =>
             task.onComplete:
@@ -272,21 +294,21 @@ object TuiRuntime:
                 // context and the app would stay stuck in its loading state.
                 val next =
                   try toCmd(result)
-                  catch
-                    case NonFatal(e) =>
-                      Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(unexpectedMessage(e), Some(e)))
+                  catch case NonFatal(e) => Cmd.TermFlowErrorCmd(unexpected(e))
                 bus.publish(next)
               case Failure(e) =>
-                bus.publish(Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(unexpectedMessage(e), Some(e))))
+                bus.publish(Cmd.TermFlowErrorCmd(unexpected(e)))
             onEnqueue match
               case Some(msg) => bus.publish(Cmd.GCmd(msg))
               case None      => bus.publish(Cmd.NoCmd)
 
           case Cmd.RequestAttention =>
             terminalBackend.requestAttention()
+            shouldRender = true
 
           case Cmd.Notify(title, body) =>
             terminalBackend.notify(title, body)
+            shouldRender = true
 
       while !shouldExit do
         val cmd = bus.take()
@@ -327,10 +349,16 @@ object TuiRuntime:
             // back to an empty frame and surface the failure as an error
             // banner so the app stays alive.
             val frame: RootNode =
-              try app.view(model)
+              try
+                val root = app.view(model)
+                lastViewFailure = None
+                root
               catch
                 case NonFatal(e) =>
-                  pendingErr = Some(TermFlowError.Unexpected(unexpectedMessage(e), Some(e)))
+                  val failure = Some((e.getClass, e.getStackTrace.toSeq))
+                  if failure == lastViewFailure then pendingErr = Some(unexpected(e))
+                  else showError(unexpected(e))
+                  lastViewFailure = failure
                   RootNode(math.max(1, terminalBackend.width), math.max(1, terminalBackend.height), Nil, None)
             renderer.render(frame, pendingErr, terminalBackend, renderMetrics)
             pendingErr = None
@@ -339,10 +367,9 @@ object TuiRuntime:
     finally
       // Cancel all registered subscriptions to stop background threads
       bus.cancelAllSubscriptions()
+      stopResizeListener.foreach(_())
       try Runtime.getRuntime.removeShutdownHook(shutdownHook)
-      catch {
-        case _: IllegalStateException => ()
-      }
+      catch case _: IllegalStateException => ()
       renderMetrics.printSummary()
       // Always restore terminal state, even on crash.
       restoreTerminalState()

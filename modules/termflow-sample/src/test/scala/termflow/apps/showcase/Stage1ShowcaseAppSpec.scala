@@ -75,6 +75,19 @@ class Stage1ShowcaseAppSpec extends AnyFunSuite:
     assert(!d.exited, "Esc should close the dialog, not quit")
   }
 
+  test("Ctrl+C quits from every tab and from inside a dialog") {
+    ('1' to '9').foreach { tab =>
+      val d = driver
+      d.send(Stage1ShowcaseApp.Msg.Key(InputKey.CharKey(tab)))
+      d.send(Stage1ShowcaseApp.Msg.Key(InputKey.Ctrl('C')))
+      assert(d.exited, s"tab $tab")
+    }
+    val d = driver
+    d.send(Stage1ShowcaseApp.Msg.Key(InputKey.CharKey('d')))
+    d.send(Stage1ShowcaseApp.Msg.Key(InputKey.Ctrl('C')))
+    assert(d.exited, "dialog")
+  }
+
   test("Layout.Fill expands the middle panel relative to terminal width") {
     val narrow = TuiTestDriver(Stage1ShowcaseApp.App, width = 60, height = 20); narrow.init()
     val wide   = TuiTestDriver(Stage1ShowcaseApp.App, width = 120, height = 20); wide.init()
@@ -128,6 +141,13 @@ class Stage1ShowcaseAppSpec extends AnyFunSuite:
     val rendered = d.model.lastEvent.getOrElse("")
     assert(rendered.startsWith("paste"), s"expected paste prefix in $rendered")
     assert(rendered.contains("hello pasted world"), s"expected payload in $rendered")
+  }
+
+  test("a long Paste preview is cut to 40 cells without splitting an emoji") {
+    val d = driver
+    d.send(Stage1ShowcaseApp.Msg.Key(InputKey.Paste("a\n" + "\ud83c\udf89" * 40)))
+    val expected = "a\\n" + "\ud83c\udf89" * 18 + "…"
+    assert(d.model.lastEvent.contains(s"paste(82 chars) \"$expected\""))
   }
 
   // ---- Mouse hit-testing on the Themes / Borders panels --------------------

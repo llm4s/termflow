@@ -190,7 +190,7 @@ object Autocomplete:
         else Style(fg = theme.foreground)
       val marker = if isSelected then "▸ " else "  "
       val label  = state.render(item)
-      val padded = s"$marker$label".take(math.max(1, width))
+      val padded = WCWidth.clipToCells(s"$marker$label", math.max(1, width))
       TextNode(at.x, at.y + (1 + i), List(Text(padded, style)))
     }
     inputNode :: rows

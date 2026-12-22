@@ -39,9 +39,11 @@ class VDomDispatchSpec extends AnyFunSuite:
     assert(box.style == Style(border = true))
     assert(inp.style == Style(fg = Color.Red))
 
-  test("InputNode width falls back to prompt.length + 1 when lineWidth is 0"):
+  test("InputNode width falls back to the prompt's display width + 1 when lineWidth is 0"):
     val v: VNode = InputNode(XCoord(1), YCoord(1), "abcd", Style(), lineWidth = 0)
     assert(v.width == 5)
+    val wide: VNode = InputNode(XCoord(1), YCoord(1), "中文", Style(), lineWidth = 0)
+    assert(wide.width == 5)
 
   // ---- Color.toRgb -------------------------------------------------------
 

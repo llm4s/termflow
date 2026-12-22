@@ -57,8 +57,8 @@ object Dialogs:
     choices: List[Choice],
     position: OverlayPosition = OverlayPosition.Centered
   )(using theme: Theme): Overlay =
-    val titleLen   = title.length + 4 // " <title> "
-    val bodyLen    = (0 :: body.map(_.length)).max + 4
+    val titleLen   = titleWidth(title)
+    val bodyLen    = (0 :: body.map(WCWidth.stringWidth)).max + 4
     val actionsLen = choiceWidth(choices) + 4
     val width      = math.max(40, math.max(titleLen, math.max(bodyLen, actionsLen)))
     val height     = math.max(7, 4 + body.size)
@@ -138,10 +138,10 @@ object Dialogs:
     position: OverlayPosition = OverlayPosition.Centered
   )(using theme: Theme): Overlay =
     val choices    = List(Choice(okLabel, okFocused), Choice(cancelLabel, !okFocused))
-    val titleLen   = title.length + 4
-    val promptLen  = prompt.length + 4
+    val titleLen   = titleWidth(title)
+    val promptLen  = WCWidth.stringWidth(prompt) + 4
     val actionsLen = choiceWidth(choices) + 4
-    val minInner   = math.max(prefix.length + value.length + 4, 24)
+    val minInner   = math.max(WCWidth.stringWidth(prefix + value) + 4, 24)
     val width      = math.max(40, math.max(titleLen, math.max(promptLen, math.max(actionsLen, minInner + 4))))
     val height     = 8 // top + title + blank + label + input + blank + actions + bottom
 
@@ -220,15 +220,20 @@ object Dialogs:
    * @param maxVisible    Same value passed to [[listSelect]].
    */
   def listSelectLayout(itemsSize: Int, selectedIndex: Int, maxVisible: Int = 8): ListSelectLayout =
-    val visible = math.max(1, math.min(maxVisible, math.max(1, itemsSize)))
+    val (visible, anchor) = scrollWindow(itemsSize, selectedIndex, maxVisible)
+    ListSelectLayout(visible, anchor, ListSelectFirstRowOffset)
+
+  /** `(visible row count, index of the first visible row)`, keeping the selection near the middle. */
+  private def scrollWindow(size: Int, selectedIndex: Int, maxVisible: Int): (Int, Int) =
+    val visible = math.max(1, math.min(maxVisible, math.max(1, size)))
     val anchor =
-      if itemsSize == 0 then 0
+      if size == 0 then 0
       else
-        val sel    = math.max(0, math.min(itemsSize - 1, selectedIndex))
-        val maxTop = math.max(0, itemsSize - visible)
+        val sel    = math.max(0, math.min(size - 1, selectedIndex))
+        val maxTop = math.max(0, size - visible)
         val raw    = sel - visible / 2
         math.max(0, math.min(maxTop, raw))
-    ListSelectLayout(visible, anchor, ListSelectFirstRowOffset)
+    (visible, anchor)
 
   def listSelect[A](
     title: String,
@@ -251,9 +256,9 @@ object Dialogs:
     val clampedSelectedIndex =
       if items.isEmpty then -1 else math.max(0, math.min(items.size - 1, selectedIndex))
     val choices    = List(Choice(okLabel, okFocused), Choice(cancelLabel, !okFocused))
-    val titleLen   = title.length + 4
+    val titleLen   = titleWidth(title)
     val actionsLen = choiceWidth(choices) + 4
-    val itemLen    = (0 +: items.map(a => render(a).length)).max + 6
+    val itemLen    = (0 +: items.map(a => WCWidth.stringWidth(render(a)))).max + 6
     val width      = math.max(40, math.max(titleLen, math.max(actionsLen, itemLen)))
     val height     = 5 + visible
 
@@ -313,8 +318,8 @@ object Dialogs:
     actions: List[Choice],
     position: OverlayPosition = OverlayPosition.Centered
   )(using theme: Theme): Overlay =
-    val titleLen = title.length + 4
-    val itemLen  = (0 :: actions.map(_.label.length)).max + 6
+    val titleLen = titleWidth(title)
+    val itemLen  = (0 :: actions.map(a => WCWidth.stringWidth(a.label))).max + 6
     val width    = math.max(30, math.max(titleLen, itemLen))
     val height   = 4 + math.max(1, actions.size)
 
@@ -440,14 +445,7 @@ object Dialogs:
     selectedIndex: Int,
     maxVisible: Int = 10
   ): FileDialogLayout =
-    val visible = math.max(1, math.min(maxVisible, math.max(1, entriesSize)))
-    val anchor =
-      if entriesSize == 0 then 0
-      else
-        val sel    = math.max(0, math.min(entriesSize - 1, selectedIndex))
-        val maxTop = math.max(0, entriesSize - visible)
-        val raw    = sel - visible / 2
-        math.max(0, math.min(maxTop, raw))
+    val (visible, anchor) = scrollWindow(entriesSize, selectedIndex, maxVisible)
     FileDialogLayout(visible, anchor, FileDialogFirstRowOffset)
 
   /**
@@ -510,12 +508,12 @@ object Dialogs:
       if entries.isEmpty then -1 else math.max(0, math.min(entries.size - 1, selectedIndex))
 
     val pathStr    = currentPath.toString
-    val titleLen   = title.length + 4
-    val pathLen    = pathStr.length + 8 // "Path: " + name + padding
+    val titleLen   = titleWidth(title)
+    val pathLen    = WCWidth.stringWidth(pathStr) + 8 // "Path: " + name + padding
     val actionsLen = choiceWidth(choices) + 4
     val sizeColLen = if showSizes then 10 else 0
     val itemLen =
-      (0 +: entries.map(e => e.displayName.length)).max + 4 + sizeColLen
+      (0 +: entries.map(e => WCWidth.stringWidth(e.displayName))).max + 4 + sizeColLen
     val width  = math.max(50, math.max(titleLen, math.max(pathLen, math.max(actionsLen, itemLen))))
     val height = 6 + visible
 
@@ -527,8 +525,11 @@ object Dialogs:
     val pathLabel  = "Path: "
     val pathBudget = math.max(1, innerWidth - pathLabel.length)
     val pathDisplay =
-      if pathStr.length <= pathBudget then pathStr
-      else "…" + pathStr.takeRight(math.max(1, pathBudget - 1))
+      if WCWidth.stringWidth(pathStr) <= pathBudget then pathStr
+      else
+        val cut = WCWidth.charIndexAtCell(pathStr, WCWidth.stringWidth(pathStr) - math.max(1, pathBudget - 1))
+        // Marks left behind by a cut base glyph would attach to the "…".
+        "…" + pathStr.substring(cut).dropWhile(WCWidth.charWidth(_) == 0)
     val pathNode =
       TextNode(
         XCoord(3),
@@ -637,11 +638,11 @@ object Dialogs:
       math.max(1, innerWidth - marker.length - glyph.length - (if sizeText.nonEmpty then sizeText.length + 2 else 0))
     val displayName = entry.displayName
     val truncatedName =
-      if displayName.length <= nameMaxLen then displayName
-      else displayName.take(math.max(1, nameMaxLen - 1)) + "…"
+      if WCWidth.stringWidth(displayName) <= nameMaxLen then displayName
+      else WCWidth.clipToCells(displayName, math.max(1, nameMaxLen - 1)) + "…"
     val padCount =
       if sizeText.isEmpty then 0
-      else math.max(1, nameMaxLen - truncatedName.length + 1)
+      else math.max(1, nameMaxLen - WCWidth.stringWidth(truncatedName) + 1)
     val padding = if padCount > 0 then " " * padCount else ""
     val sizeStyle =
       if selected then nameStyle
@@ -693,8 +694,8 @@ object Dialogs:
     val activeFrames = if frames.isEmpty then defaultSpinnerFrames else frames
     val frame        = activeFrames(((tick % activeFrames.length).toInt + activeFrames.length) % activeFrames.length)
     val choices      = cancelLabel.toList.map(label => Choice(label, focused = true))
-    val titleLen     = title.length + 4
-    val bodyLen      = body.length + 4 + 4 // " spinner  body  "
+    val titleLen     = titleWidth(title)
+    val bodyLen      = WCWidth.stringWidth(body) + 4 + 4 // " spinner  body  "
     val actionsLen   = if choices.isEmpty then 0 else choiceWidth(choices) + 4
     val width        = math.max(40, math.max(titleLen, math.max(bodyLen, actionsLen)))
     val height       = if choices.isEmpty then 5 else 7
@@ -726,9 +727,12 @@ object Dialogs:
 
   // ---- internals -----------------------------------------------------------
 
+  /** Box width needed for a title on the top border: `┌─ title ┐`. */
+  private[tui] def titleWidth(title: String): Int = WCWidth.stringWidth(title) + 5
+
   private def choiceWidth(choices: List[Choice]): Int =
     if choices.isEmpty then 0
-    else choices.map(c => c.label.length + 4).sum + (choices.size - 1) * 2
+    else choices.map(c => WCWidth.stringWidth(c.label) + 4).sum + (choices.size - 1) * 2
 
   private def renderActions(choices: List[Choice], boxWidth: Int, row: Int, theme: Theme): VNode =
     val totalLen = choiceWidth(choices)

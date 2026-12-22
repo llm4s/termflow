@@ -72,3 +72,13 @@ class FormSpec extends AnyFunSuite:
     assert(Form.totalHeight(sampleRows, errors = Map("name" -> "x")) == 4)
     assert(Form.totalHeight(Vector.empty[Form.Row]) == 0)
   }
+
+  test("wide labels fill the label column exactly") {
+    def label(text: String, labelWidth: Int): String =
+      val rows = Vector(Form.Row(FocusId("x"), text, focused => Button("b", focused)))
+      Form.column(rows, FocusManager(Vector(FocusId("x"))), labelWidth = labelWidth).head match
+        case TextNode(_, _, runs) => runs.map(_.txt).mkString
+        case other                => fail(s"unexpected node: $other")
+    assert(label("名前", labelWidth = 6) == "名前  ")
+    assert(label("🎉🎉🎉", labelWidth = 5) == "🎉🎉 ")
+  }

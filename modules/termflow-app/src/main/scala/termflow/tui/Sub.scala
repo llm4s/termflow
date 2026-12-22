@@ -129,7 +129,7 @@ object Sub:
       override def start(): Unit =
         lock.synchronized {
           if handle == null && active then
-            handle = clock.schedulePeriodic(millis, () => sink.publish(Cmd.GCmd[Msg](msg())))
+            handle = clock.schedulePeriodic(millis, () => sink.publishTick(Cmd.GCmd[Msg](msg())))
         }
 
       override def isActive: Boolean = active
@@ -190,12 +190,11 @@ object Sub:
                       active = false
                     case InputRead.Failed(err) =>
                       if active then sink.publish(Cmd.GCmd(onError(err)))
-              catch {
+              catch
                 case _: InterruptedException =>
                   ()
                 case e: Throwable =>
                   if active then sink.publish(Cmd.GCmd(onError(e)))
-              }
             )
         }
 
@@ -212,10 +211,9 @@ object Sub:
           if thread != null then
             thread.interrupt()
             try thread.join(200L)
-            catch {
+            catch
               case _: InterruptedException =>
                 Thread.currentThread().interrupt()
-            }
         }
     autoRegisterIfRuntimeCtx(sub, sink)
 
@@ -302,10 +300,9 @@ object Sub:
           if scheduler != null then
             scheduler.shutdownNow(): Unit
             try scheduler.awaitTermination(200L, TimeUnit.MILLISECONDS): Unit
-            catch {
+            catch
               case _: InterruptedException =>
                 Thread.currentThread().interrupt()
-            }
         }
     ctx.registerSub(sub)
 
@@ -362,6 +359,9 @@ trait EventSink[Msg]:
   /** Publish a command to be processed by the runtime loop. Thread-safe. */
   def publish(cmd: Cmd[Msg]): Unit
 
+  /** Publish a timer tick. Separate from [[publish]] so [[Devtools.wrap]] can drop ticks while paused. */
+  private[tui] def publishTick(cmd: Cmd[Msg]): Unit = publish(cmd)
+
 /**
  * Producer of events that can be started against a sink.
  *
@@ -392,8 +392,7 @@ object RandomUtil:
         def cancel(): Unit =
           scheduler.shutdownNow(): Unit
           try scheduler.awaitTermination(200L, TimeUnit.MILLISECONDS): Unit
-          catch {
+          catch
             case _: InterruptedException =>
               Thread.currentThread().interrupt()
-          }
           active = false

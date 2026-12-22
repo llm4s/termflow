@@ -444,11 +444,11 @@ object KeymapHelp:
   )(using theme: Theme): Overlay =
     val rows = chords.helpEntries.map { case (chord, msg) => chord -> describe(msg) }
     val maxChord =
-      if rows.isEmpty then 0 else rows.map(_._1.length).max
+      if rows.isEmpty then 0 else rows.map(r => WCWidth.stringWidth(r._1)).max
     val maxDesc =
-      if rows.isEmpty then 0 else rows.map(_._2.length).max
+      if rows.isEmpty then 0 else rows.map(r => WCWidth.stringWidth(r._2)).max
     val contentWidth = maxChord + 2 + maxDesc
-    val width        = math.max(title.length + 4, contentWidth + 4)
+    val width        = math.max(Dialogs.titleWidth(title), contentWidth + 4)
     val height       = math.max(4, 3 + rows.size)
 
     val box = Theme.box(XCoord(1), YCoord(1), width, height)
@@ -458,7 +458,7 @@ object KeymapHelp:
       List(Text(s" $title ", Style(fg = theme.primary, bold = true)))
     )
     val rowNodes = rows.zipWithIndex.map { case ((chord, desc), i) =>
-      val padded = chord.padTo(maxChord, ' ')
+      val padded = WCWidth.fitToCells(chord, maxChord)
       TextNode(
         XCoord(3),
         YCoord(3 + i),

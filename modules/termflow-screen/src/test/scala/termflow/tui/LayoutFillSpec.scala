@@ -85,6 +85,53 @@ class LayoutFillSpec extends AnyFunSuite:
     assert(boxes == List((1, 2), (3, 7), (10, 3)), s"box layout: $boxes")
   }
 
+  // ---- Zone around Fill (issue #239) -----------------------------------------
+
+  private def box: Layout = Layout.Elem(BoxNode(1.x, 1.y, 3, 1, children = Nil))
+  private def end: Layout = Layout.Elem(TextNode(1.x, 1.y, List(Text("e", Style()))))
+  private def fillNestings = List(
+    "Fill(box)"             -> Layout.Fill(box),
+    "Zone(Fill(box))"       -> Layout.Zone("z", Layout.Fill(box)),
+    "Fill(Zone(box))"       -> Layout.Fill(Layout.Zone("z", box)),
+    "Zone(Zone(Fill(box)))" -> Layout.Zone("z", Layout.Zone("inner", Layout.Fill(box))),
+    "Fill(Zone(Zone(box)))" -> Layout.Fill(Layout.Zone("z", Layout.Zone("inner", box)))
+  )
+
+  test("Row Fill expands the same with a Zone outside or inside it, and the zone rect matches") {
+    fillNestings.foreach { case (name, fill) =>
+      val l            = Layout.Row(gap = 0, children = List(fill, end))
+      val (nodes, reg) = Layout.resolveTracked[String](l, Coord(1.x, 1.y), availableWidth = 20, availableHeight = 4)
+      val boxes        = nodes.collect { case b: VNode.BoxNode => (b.x.value, b.y.value, b.width, b.height) }
+      val texts        = nodes.collect { case t: VNode.TextNode => t.x.value }
+      assert(boxes == List((1, 1, 19, 4)), name)
+      assert(texts == List(20), name)
+      assert(reg.zones.map(_._2) == Vector.fill("Zone".r.findAllIn(name).size)(Rect(1, 1, 19, 4)), name)
+    }
+  }
+
+  test("Column Fill expands the same with a Zone outside or inside it, and the zone rect matches") {
+    fillNestings.foreach { case (name, fill) =>
+      val l            = Layout.Column(gap = 0, children = List(end, fill, end))
+      val (nodes, reg) = Layout.resolveTracked[String](l, Coord(1.x, 1.y), availableWidth = 8, availableHeight = 12)
+      val boxes        = nodes.collect { case b: VNode.BoxNode => (b.x.value, b.y.value, b.width, b.height) }
+      val texts        = nodes.collect { case t: VNode.TextNode => t.y.value }
+      assert(boxes == List((1, 2, 8, 10)), name)
+      assert(texts == List(1, 12), name)
+      assert(reg.zones.map(_._2) == Vector.fill("Zone".r.findAllIn(name).size)(Rect(1, 2, 8, 10)), name)
+    }
+  }
+
+  test("a zoned Fill takes an equal share among Fill siblings, the last one taking the remainder") {
+    def widths(children: Layout*): List[Int] =
+      Layout
+        .resolveTo(Layout.Row(0, children.toList), Coord(1.x, 1.y), availableWidth = 20, availableHeight = 1)
+        .collect { case b: VNode.BoxNode => b.width }
+    val fill  = Layout.Fill(box)
+    val zoned = Layout.Zone("z", fill)
+    assert(widths(fill, zoned, fill) == List(6, 6, 8))
+    assert(widths(fill, fill, zoned) == List(6, 6, 8))
+  }
+
   // ---- RootNode integration -------------------------------------------------
 
   test("RootNode with no layout still works (defaults to None)") {
@@ -139,9 +186,6 @@ class LayoutFillSpec extends AnyFunSuite:
     val l        = Layout.row(gap = 0)(TextNode(1.x, 1.y, List(Text("LAYOUT", Style()))))
     val children = List(TextNode(1.x, 1.y, List(Text("BASE", Style()))))
     val root     = RootNode(20, 1, children = children, input = None, layout = Some(l))
-    val out      = AnsiRenderer.renderPatch(root)
-    val baseIdx  = out.indexOf("BASE")
-    val layIdx   = out.indexOf("LAYOUT")
-    assert(baseIdx >= 0 && layIdx >= 0)
-    assert(layIdx > baseIdx, "layout-resolved nodes must paint after children")
+    val row      = AnsiRenderer.buildFrame(root).cells(0).map(_.ch).mkString
+    assert(row.startsWith("LAYOUT"), s"layout-resolved nodes must paint over children: row='$row'")
   }

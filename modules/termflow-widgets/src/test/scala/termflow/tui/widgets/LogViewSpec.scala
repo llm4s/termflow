@@ -40,6 +40,20 @@ class LogViewSpec extends AnyFunSuite:
     assert(LogView.truncateLine("abcdef", width = 1) == "…")
   }
 
+  // ---- tabs ---------------------------------------------------------------
+
+  test("a tab is drawn as four spaces and counted when wrapping and truncating") {
+    assert(LogView.wrapLine("a\tb", width = 10) == Vector("a    b"))
+    assert(LogView.wrapLine("a\tb", width = 5) == Vector("a    ", "b"))
+    assert(LogView.truncateLine("a\tb", width = 5) == "a   …")
+    assert(LogView.displayLineCount(Seq("a\tb"), width = 5, wrap = true) == 2)
+    LogView(Seq("x", "a\tb"), width = 5, height = 2).map {
+      case TextNode(_, _, segments) => segments.map(_.txt).mkString
+      case other                    => fail(s"expected a TextNode, got $other")
+    } match
+      case rows => assert(rows == List("a    ", "b"))
+  }
+
   // ---- expand -------------------------------------------------------------
 
   test("expand wraps long lines into multiple display rows") {
@@ -125,6 +139,56 @@ class LogViewSpec extends AnyFunSuite:
       case _ => fail()
   }
 
+  // ---- only the needed lines are wrapped ----------------------------------
+
+  private def rowTexts(nodes: List[VNode]): Vector[String] =
+    nodes.map { case TextNode(_, _, runs) => runs.map(_.txt).mkString; case _ => fail() }.toVector
+
+  private val pieces = Vector("a", "bc ", "中", "🎉", "e\u0301", "\u0301", "\u200d", "\u0007", "\ud83c", "long word ")
+
+  private val buffers: Vector[Seq[String]] =
+    val random               = new scala.util.Random(241)
+    def line(maxPieces: Int) = Vector.fill(random.nextInt(maxPieces + 1))(pieces(random.nextInt(pieces.size))).mkString
+    def buffer(n: Int, long: Int) = Vector.fill(n)(line(long))
+    Vector(Nil, List(""), List("", "", ""), List("x" * 500), List("中" * 200, "")) ++
+      Vector.tabulate(20)(i => if i % 2 == 0 then buffer(i, 12) else buffer(i, 3).toList) :+ buffer(200, 8)
+
+  test("apply renders the same rows as the viewport of the expanded buffer") {
+    for
+      lines <- buffers
+      width <- List(-1, 1, 2, 3, 7, 40)
+      wrap  <- List(true, false)
+      all = LogView.expand(lines, width, wrap)
+      height <- List(-1, 0, 1, 2, 5, 30, 300)
+      max = math.max(0, all.size - height)
+      offset <- List(Int.MinValue, -1, 0, 1, 2, max / 2, max - 1, max, max + 1, Int.MaxValue)
+    do
+      val rows = rowTexts(LogView(lines, width, height, offset, wrap = wrap))
+      assert(rows == LogView.viewport(all, height, offset), s"$lines w=$width h=$height offset=$offset wrap=$wrap")
+  }
+
+  test("displayLineCount is the size of the expanded buffer") {
+    for
+      lines <- buffers
+      width <- List(-1, 1, 2, 3, 7, 40)
+      wrap  <- List(true, false)
+    do
+      val expected = LogView.expand(lines, width, wrap).size
+      assert(LogView.displayLineCount(lines, width, wrap) == expected, s"$lines w=$width wrap=$wrap")
+  }
+
+  test("apply reads only the lines it needs") {
+    def readable(from: Int, until: Int) = new IndexedSeq[String]:
+      def length: Int = 1000
+      def apply(i: Int): String =
+        if i >= from && i < until then "abcd" else fail(s"line $i was read")
+
+    // Three rows of a two-row line: the last two lines.
+    assert(rowTexts(LogView(readable(998, 1000), 2, 3)) == Vector("cd", "ab", "cd"))
+    assert(rowTexts(LogView(readable(997, 1000), 2, 3, wrap = false)) == Vector.fill(3)("a…"))
+    assert(rowTexts(LogView(readable(497, 500), 2, 3, scrollOffset = 500, wrap = false)) == Vector.fill(3)("a…"))
+  }
+
   // ---- Viewport / scrollDelta --------------------------------------------
 
   private val Viewport = LogView.Viewport(at = Coord(XCoord(2), YCoord(4)), width = 10, height = 5)
@@ -169,4 +233,26 @@ class LogViewSpec extends AnyFunSuite:
   test("scrollDelta ignores non-Scroll mouse events") {
     val click = MouseEvent.Press(MouseButton.Left, col = 5, row = 6, mods = NoMods)
     assert(LogView.scrollDelta(click, Viewport).isEmpty)
+  }
+
+  // ---- wide text ----------------------------------------------------------
+
+  test("wrapLine wraps wide text by display cells") {
+    assert(LogView.wrapLine("中文字", width = 4) == Vector("中文", "字"))
+    assert(LogView.wrapLine("a中文b", width = 4) == Vector("a中", "文b"))
+    assert(LogView.wrapLine("🎉🎉🎉", width = 5) == Vector("🎉🎉", "🎉"))
+  }
+
+  test("wrapLine keeps combining marks with their base") {
+    assert(LogView.wrapLine("abe\u0301f", width = 3) == Vector("abe\u0301", "f"))
+  }
+
+  test("wrapLine shows a space for a glyph wider than the row") {
+    assert(LogView.wrapLine("a中\u0301b🎉", width = 1) == Vector("a", " ", "b", " "))
+  }
+
+  test("truncateLine measures wide text by display cells") {
+    assert(LogView.truncateLine("中文", width = 4) == "中文")
+    assert(LogView.truncateLine("中文字", width = 5) == "中文…")
+    assert(LogView.truncateLine("🎉🎉🎉", width = 4) == "🎉…")
   }

@@ -61,3 +61,7 @@ class SpinnerSpec extends AnyFunSuite:
     val still    = firstChar(Spinner(Spinner.Line, frame = 1, reducedMotion = true))
     assert(animated != still)
     assert(still == Spinner.Line(0).charAt(0))
+
+  test("width counts display cells for wide frames"):
+    assert(Spinner.width(Vector("🌑", "🌒")) == 2)
+    assert(Spinner.width(Vector("中文", "abc")) == 4)

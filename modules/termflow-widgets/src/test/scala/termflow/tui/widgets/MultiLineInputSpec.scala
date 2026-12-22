@@ -21,6 +21,11 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(s.cursorRow == 2)
     assert(s.cursorCol == 3)
 
+  test("State.of splits on \\r\\n and \\r as well as \\n"):
+    val s = MultiLineInput.State.of("a\r\nbb\rccc\r\n")
+    assert(s.lines == Vector("a", "bb", "ccc", ""))
+    assert(s.cursorRow == 3 && s.cursorCol == 0)
+
   // ---- CharKey ------------------------------------------------------------
 
   test("CharKey inserts at the cursor and advances col"):
@@ -69,6 +74,29 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(down.cursorRow == 1)
     // Clamping doesn't restore the original column.
     assert(down.cursorCol == 2)
+
+  test("ArrowUp/ArrowDown keep the display column across tabs and wide characters, on a grapheme boundary"):
+    val family = "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67"
+    List(
+      ("\tab", 2, "abcdefgh", 5), // cell 5
+      ("abcdefgh", 5, "\tab", 2),
+      ("abcdefgh", 3, "\tab", 0), // inside the tab
+      ("abcd", 2, "中文x", 1),
+      ("abcd", 3, "中文x", 1), // second half of 文
+      ("中文x", 2, "abcdefgh", 4),
+      ("abc", 1, "\ud83d\ude00\ud83d\ude00", 0),
+      ("abc", 2, "\ud83d\ude00\ud83d\ude00", 2),
+      ("abc", 2, "xe\u0301y", 3),
+      ("abc", 3, family + "x", 0),
+      ("abcd", 4, "中", 1) // past the end
+    ).foreach { (from, col, to, expected) =>
+      val down = MultiLineInput.State(lines = Vector(from, to), cursorRow = 0, cursorCol = col)
+      val up   = MultiLineInput.State(lines = Vector(to, from), cursorRow = 1, cursorCol = col)
+      assert(
+        MultiLineInput.handleKey[String](down, InputKey.ArrowDown)._1 == down.copy(cursorRow = 1, cursorCol = expected)
+      )
+      assert(MultiLineInput.handleKey[String](up, InputKey.ArrowUp)._1 == up.copy(cursorRow = 0, cursorCol = expected))
+    }
 
   test("ArrowLeft at start of a line moves to the end of the previous line"):
     val initial = MultiLineInput.State(lines = Vector("ab", "cd"), cursorRow = 1, cursorCol = 0)
@@ -127,6 +155,24 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(s.lines == Vector("A", "Bfoo", "bar"))
     assert(s.cursorRow == 1)
     assert(s.cursorCol == 1)
+
+  List(
+    "\\r"          -> "XY\rmid\rZ",
+    "\\r\\n"       -> "XY\r\nmid\r\nZ",
+    "mixed breaks" -> "XY\r\nmid\rZ"
+  ).foreach { case (name, pasted) =>
+    test(s"Paste with $name in the middle of a line splits it across rows"):
+      val initial = MultiLineInput.State.of("hello").copy(cursorCol = 2)
+      val (s, _)  = MultiLineInput.handleKey[String](initial, InputKey.Paste(pasted))
+      assert(s.lines == Vector("heXY", "mid", "Zllo"))
+      assert(s.cursorRow == 2 && s.cursorCol == 1)
+  }
+
+  test("Paste keeps empty lines, including after a trailing break"):
+    val initial = MultiLineInput.State.of("hello").copy(cursorCol = 2)
+    val (s, _)  = MultiLineInput.handleKey[String](initial, InputKey.Paste("X\n\r\r\n"))
+    assert(s.lines == Vector("heX", "", "", "llo"))
+    assert(s.cursorRow == 3 && s.cursorCol == 0)
 
   // ---- Supplementary -------------------------------------------------------
 
@@ -226,6 +272,57 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(nodes.size == 1)
     val rowText = nodes.head.asInstanceOf[TextNode].txt.map(_.txt).mkString
     assert(WCWidth.stringWidth(rowText) == 10, s"row width ${WCWidth.stringWidth(rowText)} for [$rowText]")
+
+  test("cursor on a control character is drawn as a space and the row stays exactly width cells"):
+    for
+      control <- List("\t", "\u0000", "\u001b", "\u0085")
+      prefix  <- List("", "ab", "x" * 30)
+      suffix  <- List("", "cd", "y" * 30)
+    do
+      val s = MultiLineInput.State(lines = Vector(prefix + control + suffix), cursorCol = prefix.length)
+      MultiLineInput.render(s, width = 10, height = 1) match
+        case List(TextNode(_, _, segments)) =>
+          assert(segments(1) == Text(" ", summon[Theme].inverse))
+          assert(WCWidth.stringWidth(segments.map(_.txt).mkString) == 10)
+        case other => fail(s"expected one TextNode, got $other")
+
+  private def rows(s: MultiLineInput.State, width: Int): List[String] =
+    MultiLineInput.render(s, width, height = 5).map {
+      case TextNode(_, _, segments) => segments.map(_.txt).mkString
+      case other                    => fail(s"expected a TextNode, got $other")
+    }
+
+  /** Cell of the reverse-video cursor on the first row. */
+  private def cursorCell(s: MultiLineInput.State, width: Int): Int =
+    MultiLineInput.render(s, width, height = 5).head match
+      case TextNode(_, _, before :: Text(" " | "a" | "b" | "c", style) :: _) if style == summon[Theme].inverse =>
+        WCWidth.stringWidth(before.txt)
+      case other => fail(s"expected a cursor row, got $other")
+
+  test("a tab takes four cells wherever the cursor is, and stays a tab in the text"):
+    val s = MultiLineInput.State(lines = Vector("a\tb", "c"))
+    for (col, cell) <- List(0 -> 0, 1 -> 1, 2 -> 5, 3 -> 6) do
+      val at = s.copy(cursorCol = col)
+      assert(rows(at, 10).head == "a    b    ")
+      assert(cursorCell(at, 10) == cell)
+    val below = MultiLineInput.handleKey[String](s, InputKey.ArrowDown)._1
+    assert(rows(below, 10).head == "a    b")
+    assert(MultiLineInput.handleKey[String](below, InputKey.ArrowUp)._1.text == "a\tb\nc")
+
+  test("a row with tabs scrolls sideways at exactly width cells with the cursor in view"):
+    val line = "a\tb\t\tc" * 4
+    for
+      width <- 1 to 12
+      col   <- 0 to line.length
+    do
+      val s = MultiLineInput.State(lines = Vector(line), cursorCol = col)
+      assert(WCWidth.stringWidth(rows(s, width).head) == width)
+      val lineCell = line.take(col).map(ch => if ch == '\t' then 4 else 1).sum
+      assert(cursorCell(s, width) == math.min(lineCell, width - 1))
+
+  test("a row without the cursor counts its tabs when it is clipped"):
+    val s = MultiLineInput.State(lines = Vector("", "\tabc", "\tabcd", "abcde\tx"))
+    assert(rows(s, 7).tail == List("    abc", "    ab…", "abcde …"))
 
   test("render returns Nil for non-positive size"):
     val s = MultiLineInput.State.empty

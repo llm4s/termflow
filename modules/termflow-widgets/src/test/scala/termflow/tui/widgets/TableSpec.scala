@@ -135,13 +135,19 @@ class TableSpec extends AnyFunSuite:
     assert(cs(3).mkString.contains("pear"))
     assert(cs(4).mkString.contains("grape"))
 
+  test("a tab in a cell is drawn as four spaces and keeps the columns aligned"):
+    val v      = Table.view(Table.State.of(cols, Vector(Row("a\tb", 1), Row("ab", 2)), visibleRows = 2))
+    val (g, _) = render(v, Table.width(cols), 4)
+    assert(g(2).mkString.startsWith("a    b "))
+    assert(g(2).indexOf('1') == g(3).indexOf('2'))
+
   test("focused render paints the selected row in inverse video"):
     val s = Table.State.of(cols, rows3, visibleRows = 3).copy(body = ListView.State.of(rows3, 3).copy(selected = 1))
     val v = Table.view(s, focused = true)
     val (_, styles) = render(v, Table.width(cols), Table.height(3))
     // Body row 1 (file row 3 = y=3): inverse bg.
     (0 until Table.width(cols)).foreach { c =>
-      assert(styles(3)(c).bg == Theme.dark.primary, s"body row 1 col $c expected inverse bg")
+      assert(styles(3)(c) == Theme.dark.inverse, s"body row 1 col $c expected inverse video")
     }
     // Body row 0 (file row 2) stays default.
     assert(styles(2)(0).bg == Color.Default)

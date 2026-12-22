@@ -83,19 +83,6 @@ class TreeSpec extends AnyFunSuite:
     assert(texts(3) == "    README.md")
   }
 
-  test("unicode flag is ignored — glyphs are now ASCII by default") {
-    val nodes = Tree(
-      roots = sampleTree,
-      expanded = Set("src"),
-      selectedIndex = -1,
-      render = (_: Node).name,
-      unicode = false
-    )
-    val texts = textsOf(nodes)
-    assert(texts(0).startsWith("[-] src"))
-    assert(texts(2).contains("[+] util"), s"got: '${texts(2)}'")
-  }
-
   test("selectedIndex highlights exactly one row in the theme primary slot") {
     val nodes = Tree(
       roots = sampleTree,
@@ -190,4 +177,9 @@ class TreeSpec extends AnyFunSuite:
     assert(rChevron.isEmpty || rChevron.exists(_.isInstanceOf[Tree.HitResult.Label]))
     val rLabel = Tree.hitTest(rows, at = Coord(1.x, 1.y), indentWidth = 2, col = 8, row = 2, labelLength = 30)
     assert(rLabel.contains(Tree.HitResult.Label(1)), s"got $rLabel")
+  }
+
+  test("rowWidth counts display cells for wide labels") {
+    assert(Tree.rowWidth("中文", depth = 1) == 2 + 4 + 4)
+    assert(Tree.rowWidth("🎉", depth = 0) == 4 + 2)
   }

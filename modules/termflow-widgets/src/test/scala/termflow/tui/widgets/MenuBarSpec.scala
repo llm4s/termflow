@@ -43,7 +43,44 @@ class MenuBarSpec extends AnyFunSuite:
     val opened = sample.copy(openIdx = Some(0), cursor = 2)
     val r      = MenuBar.handleKey(opened, KeyDecoder.InputKey.ArrowRight)
     assert(r.state.openIdx.contains(1), "moving sideways should re-open the new menu")
-    assert(r.state.cursor == 1)
+    assert(r.state.cursor == 0, "the new menu starts at its first item")
+  }
+
+  private val fourMenus = MenuBar.State(
+    menus = Vector(
+      MenuBar.Menu("File", Vector("New", "Open", "Save", "Quit")),
+      MenuBar.Menu("Edit", Vector("Cut", "Copy", "Paste")),
+      MenuBar.Menu("View", Vector("Zoom in", "Zoom out", "Reset")),
+      MenuBar.Menu("Help", Vector("About"))
+    )
+  )
+
+  // (key, open menu, item cursor, menu expected to open)
+  List(
+    (KeyDecoder.InputKey.ArrowRight, 0, 2, 1),
+    (KeyDecoder.InputKey.ArrowLeft, 2, 1, 1),
+    (KeyDecoder.InputKey.ArrowRight, 3, 0, 0),
+    (KeyDecoder.InputKey.ArrowLeft, 0, 2, 3)
+  ).foreach { case (key, open, item, expected) =>
+    test(s"$key from open menu $open, item $item opens menu $expected at item 0") {
+      val moved = MenuBar.handleKey(fourMenus.copy(openIdx = Some(open), cursor = item), key)
+      assert(moved == MenuBar.KeyResult(fourMenus.copy(openIdx = Some(expected), cursor = 0), None))
+
+      val entered = MenuBar.handleKey(moved.state, KeyDecoder.InputKey.Enter)
+      assert(entered.picked == Some((expected, 0)))
+
+      val escaped = MenuBar.handleKey(moved.state, KeyDecoder.InputKey.Escape)
+      assert(escaped.state == fourMenus.copy(openIdx = None, cursor = expected))
+    }
+  }
+
+  test("Down / Up / Enter / Space on an open menu without items leave it open") {
+    val menus  = fourMenus.menus.updated(2, MenuBar.Menu("View", Vector.empty))
+    val opened = MenuBar.State(menus, openIdx = Some(2), cursor = 0)
+    import KeyDecoder.InputKey.*
+    List(ArrowDown, ArrowUp, Enter, CharKey(' ')).foreach { key =>
+      assert(MenuBar.handleKey(opened, key) == MenuBar.KeyResult(opened, None), s"after $key")
+    }
   }
 
   test("Enter inside an open menu picks the highlighted item and closes the menu") {

@@ -65,9 +65,32 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     // Make it dirty first.
     val m1 = step(m, KeySim.char('x'))
     assert(m1.buffers.head.dirty)
-    val m2 = step(m1, KeySim.ctrl('W'))
+    val m2 = List(KeySim.ctrl('W'), KeySim.Tab, KeySim.Enter).foldLeft(m1)(step)
+    assert(m2.dialog.isEmpty)
     assert(m2.buffers.size == 1)
     assert(!m2.buffers.head.dirty)
+
+  test("Ctrl+W and File → Close ask before closing a changed buffer, and No or Esc keeps it"):
+    val changed = List(KeySim.ctrl('N'), KeySim.char('x')).foldLeft(freshModel)(step)
+    val viaMenu = Seq(KeySim.f(2), KeySim.Enter) ++ Seq.fill(3)(KeySim.ArrowDown) :+ KeySim.Enter
+    for
+      close  <- List(Seq(KeySim.ctrl('W')), viaMenu)
+      answer <- List(KeySim.Enter, KeySim.Escape)
+    do
+      val asked = close.foldLeft(changed)(step)
+      assert(asked.dialog.isDefined && asked.buffers == changed.buffers)
+      val kept = step(asked, answer)
+      assert(kept.dialog.isEmpty && kept.buffers == changed.buffers)
+
+  test("Ctrl+W closes an unchanged buffer without asking"):
+    val m = List(KeySim.ctrl('N'), KeySim.ctrl('W')).foldLeft(freshModel)(step)
+    assert(m.dialog.isEmpty && m.buffers.size == 1)
+
+  test("only a key that changes the text marks the buffer as changed"):
+    val still = List(KeySim.ArrowLeft, KeySim.ArrowDown, KeySim.End, KeySim.Backspace, KeySim.Escape)
+    assert(!still.foldLeft(freshModel)(step).activeBuffer.dirty)
+    val typed = step(freshModel, KeySim.char('x'))
+    assert(step(typed, KeySim.ArrowLeft).activeBuffer.dirty)
 
   // ---- Editor key forwarding ---------------------------------------------
 
@@ -98,6 +121,22 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(m3.activeBuffer.path.isDefined)
     assert(m3.activeBuffer.state.text.contains("hello world"))
     assert(!m3.activeBuffer.dirty)
+
+  test("the OpenPath dialog takes pasted text and emoji"):
+    val name = "caf\u00e9-\ud83d\ude80.txt"
+    Files.writeString(tmpDir.resolve(name), "found")
+    val keys = List(
+      KeySim.ctrl('O'),
+      InputKey.Paste(tmpDir.toAbsolutePath.toString + "/caf\u00e9-\n"),
+      InputKey.Supplementary(0x1f600),
+      KeySim.Backspace,
+      InputKey.Supplementary(0x1f680),
+      InputKey.Paste(".txt"),
+      KeySim.Enter
+    )
+    val m = keys.foldLeft(freshModel)(step)
+    assert(m.activeBuffer.name == name)
+    assert(m.activeBuffer.state.text == "found")
 
   test("Esc cancels the OpenPath dialog and leaves buffers untouched"):
     val m  = freshModel

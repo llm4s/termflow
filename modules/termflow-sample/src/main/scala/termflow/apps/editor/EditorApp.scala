@@ -18,7 +18,7 @@ import scala.util.Try
  * `widgets.MenuBar` working together: a menu bar across the top, a
  * buffer list on the left, and the active buffer's editor on the
  * right. Files open via a `Dialogs.textInput` overlay; quitting with
- * unsaved buffers triggers a `Dialogs.confirm` overlay.
+ * unsaved buffers, or closing one, triggers a `Dialogs.confirm` overlay.
  *
  * ## Keys (editor focus)
  *
@@ -26,8 +26,9 @@ import scala.util.Try
  *   - `Ctrl+O`            — open path dialog
  *   - `Ctrl+S`            — save (writes to the buffer's path; refuses
  *                           untitled buffers)
- *   - `Ctrl+W`            — close current buffer (last-buffer close
- *                           leaves an empty untitled buffer)
+ *   - `Ctrl+W`            — close current buffer, asking first if it has
+ *                           unsaved changes (last-buffer close leaves an
+ *                           empty untitled buffer)
  *   - `Ctrl+Tab`          — next buffer
  *   - `F2`                — focus the menu bar
  *   - `q` is *not* a quit key — it's a printable character. Use
@@ -54,9 +55,14 @@ object EditorApp:
   ):
     def label: String = (if dirty then "* " else "  ") + name
 
+    /** With `next` as its state, marked as changed if that changes the text. */
+    def edited(next: widgets.MultiLineInput.State): Buffer =
+      copy(state = next, dirty = dirty || next.lines != state.lines)
+
   enum Dialog:
-    case OpenPath(buffer: String, cursor: Int)
+    case OpenPath(input: Prompt.State)
     case ConfirmQuit(yesFocused: Boolean, dirtyCount: Int)
+    case ConfirmClose(yesFocused: Boolean)
 
   enum Focus:
     case Editor
@@ -150,6 +156,10 @@ object EditorApp:
       focus = Focus.Editor
     )
 
+  private def requestClose(m: Model): Model =
+    if m.activeBuffer.dirty then m.copy(dialog = Some(Dialog.ConfirmClose(yesFocused = false)))
+    else closeActive(m)
+
   private def closeActive(m: Model): Model =
     if m.buffers.size == 1 then
       // Replace the only buffer with a fresh untitled one.
@@ -199,12 +209,12 @@ object EditorApp:
   private def applyMenuPick(m: Model, menuIdx: Int, itemIdx: Int): Model =
     (menuIdx, itemIdx) match
       case (FileMenuIdx, 0) => newBuffer(m).copy(focus = Focus.Editor)
-      case (FileMenuIdx, 1) => m.copy(dialog = Some(Dialog.OpenPath("", 0)), focus = Focus.Editor)
+      case (FileMenuIdx, 1) => m.copy(dialog = Some(Dialog.OpenPath(Prompt.State())), focus = Focus.Editor)
       case (FileMenuIdx, 2) => saveActive(m).copy(focus = Focus.Editor)
-      case (FileMenuIdx, 3) => closeActive(m).copy(focus = Focus.Editor)
+      case (FileMenuIdx, 3) => requestClose(m).copy(focus = Focus.Editor)
       case (FileMenuIdx, 4) => requestQuit(m)
       case (EditMenuIdx, 0) =>
-        val cleared = m.activeBuffer.copy(state = widgets.MultiLineInput.State.empty, dirty = true)
+        val cleared = m.activeBuffer.edited(widgets.MultiLineInput.State.empty)
         m.replaceActive(cleared).copy(focus = Focus.Editor, status = "cleared")
       case _ => m.copy(focus = Focus.Editor)
 
@@ -243,29 +253,16 @@ object EditorApp:
   private def handleDialogKey(m: Model, d: Dialog, k: KeyDecoder.InputKey): Model =
     import KeyDecoder.InputKey.*
     d match
-      case Dialog.OpenPath(buf, cursor) =>
+      case Dialog.OpenPath(input) =>
         k match
           case Enter =>
-            openPath(m, buf)
+            openPath(m, Prompt.render(input))
           case Escape =>
             m.copy(dialog = None, status = "open cancelled")
-          case Backspace =>
-            if cursor == 0 then m
-            else
-              val newBuf = buf.substring(0, cursor - 1) + buf.substring(cursor)
-              m.copy(dialog = Some(Dialog.OpenPath(newBuf, cursor - 1)))
-          case CharKey(ch) =>
-            val newBuf = buf.substring(0, cursor) + ch + buf.substring(cursor)
-            m.copy(dialog = Some(Dialog.OpenPath(newBuf, cursor + 1)))
-          case ArrowLeft =>
-            m.copy(dialog = Some(Dialog.OpenPath(buf, math.max(0, cursor - 1))))
-          case ArrowRight =>
-            m.copy(dialog = Some(Dialog.OpenPath(buf, math.min(buf.length, cursor + 1))))
-          case Home =>
-            m.copy(dialog = Some(Dialog.OpenPath(buf, 0)))
-          case End =>
-            m.copy(dialog = Some(Dialog.OpenPath(buf, buf.length)))
-          case _ => m
+          case Ctrl(_) => m // Prompt would clear the path on Ctrl+D
+          case _ =>
+            val (next, _) = Prompt.handleKey(input, k)(App.toMsg)
+            m.copy(dialog = Some(Dialog.OpenPath(next)))
 
       case Dialog.ConfirmQuit(yesFocused, count) =>
         k match
@@ -278,14 +275,24 @@ object EditorApp:
             m.copy(dialog = None, status = "stay")
           case _ => m
 
+      case Dialog.ConfirmClose(yesFocused) =>
+        k match
+          case ArrowLeft | ArrowRight | Tab | BackTab =>
+            m.copy(dialog = Some(Dialog.ConfirmClose(!yesFocused)))
+          case Enter | CharKey(' ') if yesFocused =>
+            closeActive(m.copy(dialog = None))
+          case Enter | CharKey(' ') | Escape =>
+            m.copy(dialog = None, status = "stay")
+          case _ => m
+
   private def handleNormalKey(m: Model, k: KeyDecoder.InputKey): StepResult =
     import KeyDecoder.InputKey.*
     k match
       // Buffer + IO shortcuts.
       case Ctrl('N') => StepResult.StayInModel(newBuffer(m))
-      case Ctrl('O') => StepResult.StayInModel(m.copy(dialog = Some(Dialog.OpenPath("", 0))))
+      case Ctrl('O') => StepResult.StayInModel(m.copy(dialog = Some(Dialog.OpenPath(Prompt.State()))))
       case Ctrl('S') => StepResult.StayInModel(saveActive(m))
-      case Ctrl('W') => StepResult.StayInModel(closeActive(m))
+      case Ctrl('W') => StepResult.StayInModel(requestClose(m))
       case Ctrl('I') => StepResult.StayInModel(nextBuffer(m)) // Ctrl-Tab on most terminals
       case F2        => StepResult.StayInModel(m.copy(focus = Focus.Menu))
       case _ =>
@@ -302,7 +309,7 @@ object EditorApp:
           case Focus.Editor =>
             // Forward to MultiLineInput.
             val (nextState, _) = widgets.MultiLineInput.handleKey[Msg](m.activeBuffer.state, k)
-            val nextBuf        = m.activeBuffer.copy(state = nextState, dirty = true)
+            val nextBuf        = m.activeBuffer.edited(nextState)
             StepResult.StayInModel(m.replaceActive(nextBuf))
 
   // ---- View ---------------------------------------------------------------
@@ -345,13 +352,13 @@ object EditorApp:
     // Overlay (textInput / confirm) renders above everything else.
     val overlay: List[Overlay] = m.dialog match
       case None => Nil
-      case Some(Dialog.OpenPath(buf, cur)) =>
+      case Some(Dialog.OpenPath(input)) =>
         List(
           Dialogs.textInput(
             title = "Open file",
             prompt = "Path:",
-            value = buf,
-            cursor = cur,
+            value = Prompt.render(input),
+            cursor = input.cursor,
             okFocused = true
           )
         )
@@ -361,6 +368,14 @@ object EditorApp:
             prompt = s"$count buffer${if count == 1 then "" else "s"} unsaved. Quit anyway?",
             yesFocused = yes,
             title = "Quit"
+          )
+        )
+      case Some(Dialog.ConfirmClose(yes)) =>
+        List(
+          Dialogs.confirm(
+            prompt = s"${m.activeBuffer.name} has unsaved changes. Close anyway?",
+            yesFocused = yes,
+            title = "Close"
           )
         )
 

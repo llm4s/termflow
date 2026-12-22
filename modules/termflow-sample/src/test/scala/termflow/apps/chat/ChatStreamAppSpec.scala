@@ -94,6 +94,13 @@ class ChatStreamAppSpec extends AnyFunSuite:
     assert(finalM.streaming.isEmpty, "streaming should clear once tokens exhausted")
     assert(finalM.status == "ready")
 
+  test("TokenTick never delivers half an emoji"):
+    val family = "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67"
+    val start  = submit(freshModel, s"$family\ud83d\ude00")
+    val texts  = Iterator.iterate(start)(tick).takeWhile(_.streaming.isDefined).map(_.entries.last.content).toList
+    val echo   = "Echo: "
+    assert(texts.slice(echo.length, echo.length + 3) == List(echo, echo + family, echo + family + "\ud83d\ude00"))
+
   test("Empty submit is a no-op (no new entries, no streaming)"):
     val m = freshModel
     val s = submit(m, "   ")

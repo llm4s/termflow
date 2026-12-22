@@ -129,7 +129,7 @@ object ChatStreamApp:
 
   // ---- Streaming ----------------------------------------------------------
 
-  /** One streamed character into the entry at `s.intoIdx`. */
+  /** One streamed grapheme, so an emoji is never half-drawn, into the entry at `s.intoIdx`. */
   private def consumeOneToken(m: Model): Model =
     m.streaming match
       case None                           => m
@@ -138,16 +138,15 @@ object ChatStreamApp:
         if m.ticker.isActive then m.ticker.cancel()
         m.copy(streaming = None, ticker = Sub.NoSub, status = "ready")
       case Some(s) =>
-        val ch        = s.remaining.head
-        val remaining = s.remaining.tail
-        val target    = m.entries.lift(s.intoIdx)
+        val (token, remaining) = s.remaining.splitAt(Grapheme.nextBoundary(s.remaining, 0))
+        val target             = m.entries.lift(s.intoIdx)
         target match
           case None =>
             // Entry vanished (e.g. cleared mid-stream); cancel.
             if m.ticker.isActive then m.ticker.cancel()
             m.copy(streaming = None, ticker = Sub.NoSub, status = "interrupted")
           case Some(e) =>
-            val updated     = e.copy(content = e.content + ch)
+            val updated     = e.copy(content = e.content + token)
             val nextEntries = m.entries.updated(s.intoIdx, updated)
             m.copy(
               entries = nextEntries,

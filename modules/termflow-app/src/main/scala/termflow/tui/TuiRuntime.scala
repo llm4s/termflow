@@ -214,6 +214,7 @@ object TuiRuntime:
       if restored.compareAndSet(false, true) then
         if mouseCapable then terminalBackend.write(ANSI.disableMouse)
         if pasteCapable then terminalBackend.write(ANSI.disableBracketedPaste)
+        terminalBackend.write(ANSI.enableAutoWrap) // the renderer turns it off for some rows
         terminalBackend.write(ANSI.showCursor)
         terminalBackend.write(ANSI.exitAltBuffer)
         terminalBackend.flush()

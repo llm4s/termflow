@@ -26,7 +26,7 @@ val ansi  = AnsiRenderer.diff(None, frame, depth, extendedStyles).ansi
 `terminal.capabilities.colorDepth` and
 `terminal.capabilities.extendedStyles`. In place of `renderInputOnly` and
 `inputPatch`, keep the last frame and pass `Some(previousFrame)` instead
-of `None`: only the rows that changed are repainted.
+of `None`: only the cells that changed are redrawn.
 
 ### `Tree` no longer takes `unicode`
 
@@ -84,6 +84,13 @@ The runtime shows it as an error banner and carries on. After a failed
 `update` the model is unchanged; after a failed `view` the frame is empty.
 If you relied on the crash, catch the exception in `update` and return
 `Cmd.Exit`.
+
+### The screen is no longer cleared between frames
+
+`SimpleANSIRenderer` clears the screen only for the first frame and after a
+resize, and otherwise writes only the cells that changed. Text that your app
+or a library prints to stdout or stderr while the app runs therefore stays on
+screen until those cells change, so send it to a file instead.
 
 ### A tab takes four cells
 

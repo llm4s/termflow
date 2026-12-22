@@ -15,7 +15,7 @@ import termflow.tui.AnsiRenderer.{ DiffResult, RenderFrame }
  *
  * The scenarios cover the distinct diff cost profiles:
  *   - `identical`  — no changed cells (the cheap no-op path).
- *   - `singleCell` — one cell differs (one repainted row).
+ *   - `singleCell` — one cell differs.
  *   - `singleRow`  — one full row differs.
  *   - `fullScreen` — every row differs (worst case).
  */

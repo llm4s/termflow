@@ -60,6 +60,9 @@ object ANSI:
   val hideCursor     = "\u001b[?25l"
   val showCursor     = "\u001b[?25h"
 
+  private[tui] val disableAutoWrap = "\u001b[?7l"
+  private[tui] val enableAutoWrap  = "\u001b[?7h"
+
   /**
    * xterm bracketed-paste mode on. Pasted text arrives as
    *  `ESC [ 200 ~ ... ESC [ 201 ~`, decoded into a single
@@ -115,7 +118,8 @@ object AnsiRenderer:
   )
   final case class DiffResult(ansi: String, changedCells: Int, changedRows: Int)
   final private case class VisibleInput(text: String, cursorIndex: Int, width: Int)
-  private val blankCell = RenderCell(' ', Style(), 1, " ")
+  private val blankCell  = RenderCell(' ', Style(), 1, " ")
+  private val eraseToEnd = "\u001b[K"
 
   def moveTo(x: XCoord, y: YCoord): String =
     s"\u001b[${y.value};${x.value}H"
@@ -485,7 +489,20 @@ object AnsiRenderer:
 
     RenderFrame(width, height, cells, cursor)
 
-  /** Diff two frames and emit only changed runs plus cursor movement. */
+  /**
+   * Whether a terminal can be trusted to draw the cell one column wide.
+   *
+   * Terminals disagree about the width of other glyphs (ambiguous width, new emoji,
+   * joined sequences). A wrong width moves the rest of a run, so a row that holds or
+   * held such a glyph is erased and redrawn whole, and an error cannot outlive the
+   * next change of the row. It also means a changed run never cuts a wide glyph.
+   */
+  private def isPlain(cell: RenderCell): Boolean =
+    val ch = if cell.glyph.isEmpty then cell.ch else cell.glyph.charAt(0)
+    cell.width == 1 && cell.glyph.length <= 1 &&
+    ((ch >= ' ' && ch <= '~') || (ch >= '\u2500' && ch <= '\u259f')) // ASCII, box drawing, block elements
+
+  /** Diff two frames and emit only changed runs of cells plus cursor movement. */
   def diff(prev: Option[RenderFrame], current: RenderFrame): DiffResult =
     diff(prev, current, ColorDepth.Ansi8, extendedStyles = true)
 
@@ -512,6 +529,11 @@ object AnsiRenderer:
     var changedRowsCount  = 0
 
     def appendRepaintedRow(row: Int): Unit =
+      // A glyph drawn wider than expected must not push the row's end onto the next row. But with wrapping
+      // off, some terminals put a combining mark meant for the last column on the cell before it.
+      val noWrap = row < current.height && !current.cells(row).forall(isPlain) &&
+        current.cells(row).takeRight(2).forall(c => c.glyph.codePointCount(0, c.glyph.length) <= 1)
+      if noWrap then out.append(ANSI.disableAutoWrap)
       out.append(moveTo(XCoord(1), YCoord(row + 1)))
       out.append("\u001b[2K")
       var col = 0
@@ -538,6 +560,50 @@ object AnsiRenderer:
             cursor = j
           col = cursor
       out.append(reset)
+      if noWrap then out.append(ANSI.enableAutoWrap)
+
+    /** Write only the changed cells of a row whose cells are all plain, before and after. */
+    def appendChangedRuns(row: Int, old: Array[RenderCell], cells: Array[RenderCell]): Unit =
+      val last      = cells.indices.lastIndexWhere(i => cells(i) != old(i))
+      val blankFrom = cells.lastIndexWhere(_ != blankCell) + 1
+      var written   = -1 // column after the last one written, where the cursor is
+      var active    = Option.empty[Style]
+
+      def setStyle(style: Style): Unit =
+        if !active.contains(style) then
+          out.append(reset).append(styleToAnsi(style, depth, extendedStyles))
+          active = Some(style)
+
+      def write(cell: RenderCell): Unit =
+        setStyle(cell.style)
+        out.append(cell.renderedGlyph)
+
+      var col = 0
+      while col <= last do
+        if cells(col) == old(col) then col += 1
+        else
+          if col != written then
+            val move = moveTo(XCoord(col + 1), YCoord(row + 1))
+            // Rewriting a short unchanged gap can take fewer bytes than moving over it.
+            val rewriteGap = written >= 0 && col - written < move.length && {
+              val gap = cells.slice(written, col)
+              gap.forall(c => active.contains(c.style)) &&
+              gap.map(c => if c.renderedGlyph.head < 0x80 then 1 else 3).sum < move.length
+            }
+            if rewriteGap then cells.slice(written, col).foreach(write) else out.append(move)
+          if col >= blankFrom && last - col >= eraseToEnd.length then
+            // Erasing fills with the current background, so the style is reset first.
+            setStyle(blankCell.style)
+            out.append(eraseToEnd)
+            col = last + 1
+          else
+            write(cells(col))
+            col += 1
+            written = col
+      out.append(reset)
+
+    // A frame of another size may mean a terminal of another size, where a column of the old frame can be gone.
+    val sameSize = prev.filter(p => p.width == current.width && p.height == current.height)
 
     var row = 0
     while row < maxH do
@@ -550,7 +616,10 @@ object AnsiRenderer:
         col += 1
       if rowChanged then
         changedRowsCount += 1
-        appendRepaintedRow(row)
+        sameSize.map(_.cells(row)) match
+          case Some(old) if old.forall(isPlain) && current.cells(row).forall(isPlain) =>
+            appendChangedRuns(row, old, current.cells(row))
+          case _ => appendRepaintedRow(row)
       row += 1
 
     val prevCursor = prev.flatMap(_.cursor)

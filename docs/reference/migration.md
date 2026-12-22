@@ -32,6 +32,20 @@ of `None`: only the rows that changed are repainted.
 
 Drop the `unicode` argument from `Tree(...)`, `Tree.expandedFor`, `Tree.collapsedFor`, `Tree.leafFor` and `Tree.rowWidth`; it had no effect.
 
+### `InputKey.Supplementary` is a new case
+
+Emoji and other characters outside the BMP arrive as one
+`InputKey.Supplementary(codePoint)`. `TextField`, `MultiLineInput` and
+`Prompt` insert them. If you handle keys yourself, add a case, and use
+`Character.toChars(codePoint)` to get the text.
+
+### `RenderCell` and `TermFlowConfig` have a new field
+
+`RenderCell` gained `glyph` and `TermFlowConfig` gained `accessibility`.
+Both have defaults, so only patterns such as `RenderCell(ch, style, width)`
+need changing. `ch` holds just the first UTF-16 unit of an emoji: read
+`cell.renderedGlyph` for the full text of a cell.
+
 ### `Ctrl+C` is a key, not a signal
 
 `Ctrl+C` now arrives as `InputKey.Ctrl('C')` and no longer raises SIGINT,
@@ -45,6 +59,31 @@ case KeyDecoder.InputKey.Ctrl('C') => Tui(model, Cmd.Exit)
 `Ctrl+Z` and `Ctrl+\` are plain keys too, so they no longer suspend or
 kill the app. See the
 [clean-shutdown cookbook](../cookbook/clean-shutdown.md).
+
+### Non-ASCII characters arrive as `CharKey`
+
+A typed `é` or `漢` is now `InputKey.CharKey`; it used to be
+`InputKey.Unknown`. Check any handler that assumes `CharKey` is ASCII.
+
+### Inputs accept pasted text
+
+`TextField`, `MultiLineInput` and `Prompt.handleKey` now insert
+`InputKey.Paste` at the cursor; they used to ignore it. If you insert pasted
+text yourself, stop, or it appears twice. `TextField` and `Prompt` keep only
+the first line.
+
+### `TextField` moves by whole characters
+
+The arrow keys, `Backspace` and `Delete` treat an emoji or a letter with
+combining marks as one character, so `cursor`, still a UTF-16 offset, can
+change by more than one.
+
+### An exception in `update` or `view` no longer ends the app
+
+The runtime shows it as an error banner and carries on. After a failed
+`update` the model is unchanged; after a failed `view` the frame is empty.
+If you relied on the crash, catch the exception in `update` and return
+`Cmd.Exit`.
 
 ### A tab takes four cells
 
@@ -73,8 +112,22 @@ check `reverse` instead.
 - `Layout` counts the cursor cell of an `InputNode` without a `lineWidth`,
   so it is one cell wider and the next node in a `Row` moves right.
 - A dialog whose width comes from its title is one column wider.
-- Widgets and dialogs measure text in cells, not characters, and `WCWidth`
-  counts more symbols and emoji as two cells, for example `✅`, `⭐` and `⚡`.
+- Layouts, widgets and dialogs measure text in cells, not characters, and
+  `WCWidth` counts more symbols and emoji as two cells, for example `✅`, `⭐`
+  and `⚡`.
+
+### `Layout.Border` insets the top and bottom
+
+With a left or right zone present, the top and bottom zones now span only
+the columns between them, not the full width, and the measured width grows
+to fit. For a full-width header, put it above the `Border` in a `Column`.
+
+### `SplitPane` sizes and drag ratio
+
+The two panes no longer add up to more than the space given, so in a very
+small region the second pane can have size 0. Dragging the divider is now
+symmetric, so `handleMouse` returns a slightly different `splitRatio` for the
+same pointer position.
 
 ### Custom backends: `onResize` has more than one listener
 
@@ -100,6 +153,20 @@ so if you copied one, start at 0 and subtract the result of
 `load` now cuts a file with more than ten times `maxEntries` lines down to
 the last `maxEntries` (on POSIX file systems), so keep a copy if you need
 the full history. A line break inside an entry is stored as a space.
+
+### Timers in tests use virtual time
+
+`TuiTestDriver.advanceTime` is new and drives `Sub.Every`, one tick at a
+time: `update` runs for each tick before the next one fires. (Snapshot builds
+of 0.5.0 fired every due tick first.) Timers of an app wrapped with
+`Devtools.wrap` no longer run in real time under the driver, so a test that
+waited for them should call `advanceTime`. If you wrap a `RuntimeCtx`
+yourself, forward `clock` to get the same.
+
+### Goldens contain whole glyphs
+
+`GoldenFrame` now writes the full text of each cell, so goldens with emoji
+or combining marks change. Check them and run once with `UPDATE_GOLDENS=1`.
 
 ### The framework log holds stack traces
 
@@ -174,6 +241,18 @@ animation. `Spinner` accepts a `reducedMotion: Boolean` parameter that
 pins it to `frames(0)` when true; apps can read the flag for their
 own animation budgets. See the
 [accessibility guide](../guide/accessibility.md).
+
+### Clock and virtual time
+
+`RuntimeCtx.clock` gives the current time and schedules `Sub.Every`. It is
+`SystemClock` in production and a `ManualClock` in the testkit, moved by
+`TuiTestDriver.advanceTime`. See the
+[testing guide](../guide/testing.md#driving-subevery-with-virtual-time).
+
+### Submit key for `MultiLineInput`
+
+`MultiLineInput.handleKey(state, key, submitKey)(toMsg)` sends the text as a
+message and clears the editor when `submitKey` is pressed.
 
 ## How breaking changes are tracked
 

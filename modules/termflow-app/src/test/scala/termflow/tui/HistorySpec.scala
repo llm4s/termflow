@@ -164,6 +164,86 @@ class HistorySpec extends AnyFunSuite:
       withHistoryFile(content.getBytes("UTF-8"))(path => assert(FileHistoryStore(path).load() == expected))
     }
 
+  test("FileHistoryStore append starts a new line when the file ends without one"):
+    withHistoryFile("one\ntwo".getBytes("UTF-8")) { path =>
+      val store = FileHistoryStore(path)
+      store.append("three")
+      store.append("four")
+      assert(store.load() == Vector("one", "two", "three", "four"))
+    }
+
+  test("FileHistoryStore stores each line break in an entry as a space"):
+    withHistoryFile(Array.emptyByteArray) { path =>
+      val store = FileHistoryStore(path)
+      store.append("a\r\nb\nc\rd")
+      assert(store.load() == Vector("a b c d"))
+    }
+
+  /** Runs `body` with a file in a folder of its own, so that a left-over temporary file is noticed. */
+  private def withLongHistory(entries: Int)(body: java.nio.file.Path => Assertion): Assertion =
+    import java.nio.file.Files
+    val dir  = Files.createTempDirectory("history-trim")
+    val path = dir.resolve("hist.log")
+    try
+      Files.write(path, (1 to entries).map(i => s"e$i\n").mkString.getBytes("UTF-8") ++ damaged)
+      body(path)
+      assert(dir.toFile.list().toSet.subsetOf(Set("hist.log", "link")))
+    finally
+      dir.toFile.setWritable(true)
+      dir.toFile.listFiles().foreach(_.delete())
+      Files.delete(dir)
+
+  test("FileHistoryStore load trims a file far above maxEntries, byte for byte and with its permissions"):
+    import java.nio.file.Files
+    import java.nio.file.attribute.PosixFilePermissions
+    withLongHistory(17) { path =>
+      val perms = PosixFilePermissions.fromString("rw-r-----")
+      Files.setPosixFilePermissions(path, perms)
+      val eol  = System.lineSeparator().getBytes("UTF-8")
+      val kept = "b".getBytes("UTF-8") ++ Array(0xff.toByte) ++ "d".getBytes("UTF-8") ++ eol ++ "four".getBytes("UTF-8")
+      assert(FileHistoryStore(path, maxEntries = 2).load() == Vector("b\ufffdd", "four"))
+      assert(Files.readAllBytes(path).sameElements(kept ++ eol))
+      assert(Files.getPosixFilePermissions(path) == perms)
+    }
+
+  test("FileHistoryStore load leaves a file at ten times maxEntries, or without a limit, as it is"):
+    import java.nio.file.Files
+    withLongHistory(16) { path =>
+      val before = Files.readAllBytes(path)
+      List(2, 0, Int.MaxValue).foreach(max => FileHistoryStore(path, max).load())
+      assert(Files.readAllBytes(path).sameElements(before))
+    }
+
+  test("FileHistoryStore load trims the target of a symbolic link and keeps the link"):
+    import java.nio.file.Files
+    withLongHistory(50) { path =>
+      val link = Files.createSymbolicLink(path.resolveSibling("link"), path)
+      assert(FileHistoryStore(link, maxEntries = 2).load().last == "four")
+      assert(Files.isSymbolicLink(link))
+      assert(Files.readAllLines(path, java.nio.charset.StandardCharsets.ISO_8859_1).size == 2)
+    }
+
+  test("FileHistoryStore does not trim a file that was appended to since it was read"):
+    import java.nio.file.Files
+    withLongHistory(50) { path =>
+      val store    = FileHistoryStore(path, maxEntries = 2)
+      val modified = Files.getLastModifiedTime(path)
+      val read     = Files.readAllBytes(path)
+      store.append("from another app")
+      val before = Files.readAllBytes(path)
+      store.trim(read, modified)
+      assert(Files.readAllBytes(path).sameElements(before))
+    }
+
+  test("FileHistoryStore load still works, and changes nothing, when it cannot trim"):
+    import java.nio.file.Files
+    withLongHistory(50) { path =>
+      val before = Files.readAllBytes(path)
+      assume(path.getParent.toFile.setWritable(false) && !Files.isWritable(path.getParent))
+      assert(FileHistoryStore(path, maxEntries = 2).load().last == "four")
+      assert(Files.readAllBytes(path).sameElements(before))
+    }
+
   test("InMemoryHistoryStore respects maxEntries and trims blank input"):
     val store = InMemoryHistoryStore(initialEntries = Vector("one", "two"), maxEntries = 2)
 

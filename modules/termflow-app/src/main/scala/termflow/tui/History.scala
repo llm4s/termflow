@@ -3,17 +3,30 @@ package termflow.tui
 import termflow.tui.KeyDecoder.InputKey
 import termflow.tui.TuiPrelude.*
 
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.FileTime
+import java.nio.file.attribute.PosixFileAttributeView
+import scala.util.Try
+import scala.util.Using
 
 /** Abstraction for loading and persisting command history. */
 trait HistoryStore:
   def load(): Vector[String]
   def append(entry: String): Unit
 
-/** Simple file-backed implementation of HistoryStore. */
+/**
+ * Simple file-backed implementation of HistoryStore, with one entry per line:
+ * a line break inside an entry is stored as a space.
+ *
+ * `load` returns the last `maxEntries` entries, and cuts a file with more than
+ * ten times as many down to those (on POSIX file systems, when `maxEntries` is
+ * positive). Apps that share a file should use the same limit.
+ */
 final case class FileHistoryStore(path: Path, maxEntries: Int = 200) extends HistoryStore:
 
   private def ensureDir(): Unit =
@@ -24,18 +37,63 @@ final case class FileHistoryStore(path: Path, maxEntries: Int = 200) extends His
     try
       ensureDir()
       if Files.exists(path) then
+        val modified = Files.getLastModifiedTime(path)
+        val bytes    = Files.readAllBytes(path)
         // Not readAllLines: it throws on invalid UTF-8, which would drop every entry.
-        val all = new String(Files.readAllBytes(path), StandardCharsets.UTF_8).linesIterator.toVector
+        val all = new String(bytes, StandardCharsets.UTF_8).linesIterator.toVector
+        if maxEntries > 0 && all.size > maxEntries * 10L then trim(bytes, modified)
         // Keep the most recent entries, preserving full chronological history.
         all.takeRight(maxEntries)
       else Vector.empty
     catch case _: Throwable => Vector.empty
 
+  /**
+   * Replace the file, last read as `bytes`, by its last `maxEntries` lines. Any failure leaves it as it was.
+   *
+   * shortcut: an entry that another app appends between the last check and the move is lost,
+   * take a lock in both `append` and `trim` if that ever matters.
+   */
+  private[tui] def trim(bytes: Array[Byte], modified: FileTime): Unit =
+    Try {
+      // The target of a symbolic link, so that the link stays.
+      val file = path.toRealPath()
+      if Files.isRegularFile(file) && Files.isWritable(file) then
+        // ISO-8859-1 maps every byte to one char and back, so invalid UTF-8 is kept too.
+        val kept = new String(bytes, StandardCharsets.ISO_8859_1).linesIterator.toVector
+          .takeRight(maxEntries)
+          .map(_ + System.lineSeparator())
+          .mkString
+        val tmp = Files.createTempFile(file.getParent, "history", ".tmp")
+        try
+          val from = Files.getFileAttributeView(file, classOf[PosixFileAttributeView]).readAttributes()
+          val to   = Files.getFileAttributeView(tmp, classOf[PosixFileAttributeView])
+          to.setOwner(from.owner)
+          to.setGroup(from.group)
+          to.setPermissions(from.permissions)
+          Files.write(
+            tmp,
+            kept.getBytes(StandardCharsets.ISO_8859_1),
+            StandardOpenOption.WRITE,
+            StandardOpenOption.SYNC
+          )
+          if Files.size(file) == bytes.length && Files.getLastModifiedTime(file) == modified then
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE): Unit
+        finally Files.deleteIfExists(tmp): Unit
+    }: Unit
+
+  /** True when the file's last line has no line break, after a hand edit or a cut-off write. */
+  private def endsMidLine: Boolean =
+    Using(Files.newByteChannel(path)) { channel =>
+      val last = ByteBuffer.allocate(1)
+      channel.size > 0 && channel.position(channel.size - 1).read(last) == 1 && !"\r\n".contains(last.get(0).toChar)
+    }.getOrElse(false)
+
   override def append(entry: String): Unit =
     if entry.trim.nonEmpty then
       try
         ensureDir()
-        val line = entry + System.lineSeparator()
+        val start = if endsMidLine then System.lineSeparator() else ""
+        val line  = start + entry.replaceAll("\\r\\n|\\r|\\n", " ") + System.lineSeparator()
         Files.write(
           path,
           line.getBytes(StandardCharsets.UTF_8),

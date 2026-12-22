@@ -75,6 +75,29 @@ class MultiLineInputSpec extends AnyFunSuite:
     // Clamping doesn't restore the original column.
     assert(down.cursorCol == 2)
 
+  test("ArrowUp/ArrowDown keep the display column across tabs and wide characters, on a grapheme boundary"):
+    val family = "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67"
+    List(
+      ("\tab", 2, "abcdefgh", 5), // cell 5
+      ("abcdefgh", 5, "\tab", 2),
+      ("abcdefgh", 3, "\tab", 0), // inside the tab
+      ("abcd", 2, "中文x", 1),
+      ("abcd", 3, "中文x", 1), // second half of 文
+      ("中文x", 2, "abcdefgh", 4),
+      ("abc", 1, "\ud83d\ude00\ud83d\ude00", 0),
+      ("abc", 2, "\ud83d\ude00\ud83d\ude00", 2),
+      ("abc", 2, "xe\u0301y", 3),
+      ("abc", 3, family + "x", 0),
+      ("abcd", 4, "中", 1) // past the end
+    ).foreach { (from, col, to, expected) =>
+      val down = MultiLineInput.State(lines = Vector(from, to), cursorRow = 0, cursorCol = col)
+      val up   = MultiLineInput.State(lines = Vector(to, from), cursorRow = 1, cursorCol = col)
+      assert(
+        MultiLineInput.handleKey[String](down, InputKey.ArrowDown)._1 == down.copy(cursorRow = 1, cursorCol = expected)
+      )
+      assert(MultiLineInput.handleKey[String](up, InputKey.ArrowUp)._1 == up.copy(cursorRow = 0, cursorCol = expected))
+    }
+
   test("ArrowLeft at start of a line moves to the end of the previous line"):
     val initial = MultiLineInput.State(lines = Vector("ab", "cd"), cursorRow = 1, cursorCol = 0)
     val (s, _)  = MultiLineInput.handleKey[String](initial, InputKey.ArrowLeft)

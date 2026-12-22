@@ -15,9 +15,10 @@ import termflow.tui.TuiPrelude.*
  *
  * Cursor navigation is **grapheme-aware** within a line: arrow keys
  * step over surrogate pairs and combining marks as one unit, mirroring
- * the single-line `Prompt`. The cursor is stored in UTF-16 code-unit
- * offsets to match the underlying `String` model — apps composing with
- * other text APIs can pass it straight through.
+ * the single-line `Prompt`, and Up/Down keep the display column. The
+ * cursor is stored in UTF-16 code-unit offsets to match the underlying
+ * `String` model — apps composing with other text APIs can pass it
+ * straight through.
  *
  * The widget renders one `TextNode` per visible row. The cursor row
  * uses a reverse-video cell so the caret is visible without having to
@@ -170,13 +171,13 @@ object MultiLineInput:
       case InputKey.ArrowUp =>
         if s.cursorRow > 0 then
           val above = s.lines(s.cursorRow - 1)
-          (clamp(s.copy(cursorRow = s.cursorRow - 1, cursorCol = math.min(s.cursorCol, above.length))), None)
+          (clamp(s.copy(cursorRow = s.cursorRow - 1, cursorCol = sameCell(s, above))), None)
         else (s, None)
 
       case InputKey.ArrowDown =>
         if s.cursorRow < s.lines.size - 1 then
           val below = s.lines(s.cursorRow + 1)
-          (clamp(s.copy(cursorRow = s.cursorRow + 1, cursorCol = math.min(s.cursorCol, below.length))), None)
+          (clamp(s.copy(cursorRow = s.cursorRow + 1, cursorCol = sameCell(s, below))), None)
         else (s, None)
 
       case InputKey.Home =>
@@ -296,6 +297,11 @@ object MultiLineInput:
     else if s.cursorRow < s.scrollTop then s.copy(scrollTop = s.cursorRow)
     else if s.cursorRow >= s.scrollTop + height then s.copy(scrollTop = s.cursorRow - height + 1)
     else s
+
+  /** Column in `target` of the grapheme at the cursor's display column, or the end if `target` is narrower. */
+  private def sameCell(s: State, target: String): Int =
+    val col = WCWidth.clipToCells(target, WCWidth.stringWidth(s.currentLine.substring(0, s.cursorCol))).length
+    if col < target.length then Grapheme.previousBoundary(target, col + 1) else col
 
   /** Clamp the cursor and scroll to valid ranges given `lines`. */
   private def clamp(state: State): State =

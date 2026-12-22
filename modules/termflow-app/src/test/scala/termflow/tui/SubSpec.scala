@@ -158,9 +158,7 @@ class SubSpec extends AnyFunSuite:
 
     assert(started.await(1, TimeUnit.SECONDS))
     try sub.cancel()
-    catch {
-      case e: Throwable => fail(s"cancel should not throw, but got: ${e.getMessage}")
-    }
+    catch case e: Throwable => fail(s"cancel should not throw, but got: ${e.getMessage}")
     assert(!sub.isActive)
 
   test("InputKeyFromSource stops quietly on End"):

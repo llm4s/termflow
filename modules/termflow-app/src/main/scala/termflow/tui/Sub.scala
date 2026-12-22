@@ -190,12 +190,11 @@ object Sub:
                       active = false
                     case InputRead.Failed(err) =>
                       if active then sink.publish(Cmd.GCmd(onError(err)))
-              catch {
+              catch
                 case _: InterruptedException =>
                   ()
                 case e: Throwable =>
                   if active then sink.publish(Cmd.GCmd(onError(e)))
-              }
             )
         }
 
@@ -212,10 +211,9 @@ object Sub:
           if thread != null then
             thread.interrupt()
             try thread.join(200L)
-            catch {
+            catch
               case _: InterruptedException =>
                 Thread.currentThread().interrupt()
-            }
         }
     autoRegisterIfRuntimeCtx(sub, sink)
 
@@ -302,10 +300,9 @@ object Sub:
           if scheduler != null then
             scheduler.shutdownNow(): Unit
             try scheduler.awaitTermination(200L, TimeUnit.MILLISECONDS): Unit
-            catch {
+            catch
               case _: InterruptedException =>
                 Thread.currentThread().interrupt()
-            }
         }
     ctx.registerSub(sub)
 
@@ -395,8 +392,7 @@ object RandomUtil:
         def cancel(): Unit =
           scheduler.shutdownNow(): Unit
           try scheduler.awaitTermination(200L, TimeUnit.MILLISECONDS): Unit
-          catch {
+          catch
             case _: InterruptedException =>
               Thread.currentThread().interrupt()
-          }
           active = false

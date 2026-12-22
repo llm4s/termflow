@@ -368,18 +368,15 @@ object ConsoleKeyPressSource:
               }
               loop(true)
         loop(true)
-      catch {
-        case _: InterruptedException => ()
-      }
+      catch case _: InterruptedException => ()
     )
 
     new TerminalKeySource:
       private def joinQuietly(t: Thread): Unit =
         try t.join(200L)
-        catch {
+        catch
           case _: InterruptedException =>
             Thread.currentThread().interrupt()
-        }
 
       override def next(): InputRead =
         try inputReads.take()

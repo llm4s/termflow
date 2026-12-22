@@ -115,20 +115,17 @@ final class LocalCmdBus[Msg](val terminal: TerminalBackend, val config: TermFlow
   override def take(): Cmd[Msg]                       = queue.take()
   override def poll(timeoutMillis: Long): Option[Cmd[Msg]] =
     Option(queue.poll(timeoutMillis, TimeUnit.MILLISECONDS))
-  override def registerSub(sub: Sub[Msg]): Sub[Msg] = {
+  override def registerSub(sub: Sub[Msg]): Sub[Msg] =
     subscriptions.add(sub): Unit
     // Start any deferred-start machinery (e.g. Sub.Every's scheduler).
     // Eagerly-started subs override `start` as a no-op, so this is safe
     // for every existing implementation.
     sub.start()
     sub
-  }
   override def cancelAllSubscriptions(): Unit =
     subscriptions.forEach { sub =>
       try sub.cancel()
-      catch {
-        case _: Throwable => ()
-      }
+      catch case _: Throwable => ()
     }
 
 object TuiRuntime:
@@ -372,9 +369,7 @@ object TuiRuntime:
       bus.cancelAllSubscriptions()
       stopResizeListener.foreach(_())
       try Runtime.getRuntime.removeShutdownHook(shutdownHook)
-      catch {
-        case _: IllegalStateException => ()
-      }
+      catch case _: IllegalStateException => ()
       renderMetrics.printSummary()
       // Always restore terminal state, even on crash.
       restoreTerminalState()

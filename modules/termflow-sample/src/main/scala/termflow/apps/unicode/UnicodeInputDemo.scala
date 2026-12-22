@@ -334,7 +334,7 @@ object UnicodeInputDemo:
           lineWidth = composerWidth
         )
 
-      val composerRows = {
+      val composerRows =
         val top    = composerVisible.scrollTop
         val bottom = math.min(m.composer.lines.size, top + 4)
         (top until bottom).toList.flatMap { rowIdx =>
@@ -349,7 +349,6 @@ object UnicodeInputDemo:
               )
             )
         }
-      }
 
       RootNode(
         width = w,

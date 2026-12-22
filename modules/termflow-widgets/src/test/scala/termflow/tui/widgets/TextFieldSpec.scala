@@ -185,10 +185,9 @@ class TextFieldSpec extends AnyFunSuite:
     // If the by-name contract is broken, the counter would bump on every
     // keystroke; with a correct by-name param it only bumps on Enter.
     val counter = new java.util.concurrent.atomic.AtomicInteger(0)
-    def makeMsg: String = {
+    def makeMsg: String =
       counter.incrementAndGet()
       "hit"
-    }
     val s0 = TextField.State.empty
     // 5 non-Enter keys — makeMsg must not fire
     val (s1, _) = TextField.handleKeyOrSubmit(s0, InputKey.CharKey('h'))(makeMsg)

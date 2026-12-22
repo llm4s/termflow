@@ -70,7 +70,6 @@ object SystemClock extends Clock:
         handle.cancel(true): Unit
         scheduler.shutdownNow(): Unit
         try scheduler.awaitTermination(200L, TimeUnit.MILLISECONDS): Unit
-        catch {
+        catch
           case _: InterruptedException =>
             Thread.currentThread().interrupt()
-        }

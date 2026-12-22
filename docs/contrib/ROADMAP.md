@@ -249,7 +249,8 @@ vs Fill-expands comparison.
 
 `docs/cookbook/rolling-console.md` walks the Claude-Code / Cursor-style
 transcript pattern end-to-end: model shape (`Vector[String]` buffer +
-`scrollOffset` + `autoTail`), auto-tail logic, key routing (Arrow /
+`scrollOffset`, counted up from the newest row, with `0` meaning
+auto-tail), holding the view while scrolled up, key routing (Arrow /
 PageUp / PageDown / `End` / Ctrl+C), mouse-wheel scrollback through
 `LogView.scrollDelta`, view composition with `LogView` + an `InputNode`
 prompt, and the `Layout.Border` alternative for resize-clean layouts.

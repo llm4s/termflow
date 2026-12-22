@@ -40,6 +40,20 @@ class LogViewSpec extends AnyFunSuite:
     assert(LogView.truncateLine("abcdef", width = 1) == "…")
   }
 
+  // ---- tabs ---------------------------------------------------------------
+
+  test("a tab is drawn as four spaces and counted when wrapping and truncating") {
+    assert(LogView.wrapLine("a\tb", width = 10) == Vector("a    b"))
+    assert(LogView.wrapLine("a\tb", width = 5) == Vector("a    ", "b"))
+    assert(LogView.truncateLine("a\tb", width = 5) == "a   …")
+    assert(LogView.displayLineCount(Seq("a\tb"), width = 5, wrap = true) == 2)
+    LogView(Seq("x", "a\tb"), width = 5, height = 2).map {
+      case TextNode(_, _, segments) => segments.map(_.txt).mkString
+      case other                    => fail(s"expected a TextNode, got $other")
+    } match
+      case rows => assert(rows == List("a    ", "b"))
+  }
+
   // ---- expand -------------------------------------------------------------
 
   test("expand wraps long lines into multiple display rows") {

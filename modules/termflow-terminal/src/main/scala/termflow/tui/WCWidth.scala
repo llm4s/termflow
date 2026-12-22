@@ -71,6 +71,9 @@ object WCWidth:
     while i < s.length && !Character.isISOControl(s.charAt(i)) do i += 1
     if i == s.length then s else s.filterNot(Character.isISOControl(_))
 
+  /** `s` with each tab as four spaces, so it takes the same cells wherever the row is cut or scrolled. */
+  private[tui] def expandTabs(s: String): String = s.replace("\t", "    ")
+
   /**
    * Longest prefix of `s` whose display width is at most `maxCells`, never
    * splitting a wide glyph or surrogate pair. Zero-width and control

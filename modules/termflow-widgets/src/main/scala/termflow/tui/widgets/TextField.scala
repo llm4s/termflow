@@ -232,7 +232,7 @@ object TextField:
    *
    * A buffer wider than `lineWidth` scrolls horizontally while focused, so
    * the cursor and the text just before it stay visible. Unfocused, it shows
-   * its start.
+   * its start. A tab is drawn as four spaces.
    *
    * @param state     Field state.
    * @param at        Top-left cell. Defaults to `(1, 1)` for layout composition.
@@ -264,7 +264,7 @@ object TextField:
       val style =
         if showPlaceholder then Style(fg = theme.secondary, dim = true, italic = true)
         else Style(fg = theme.foreground)
-      TextNode(at.x, at.y, List(Text(WCWidth.fitToCells(display, width), style)))
+      TextNode(at.x, at.y, List(Text(WCWidth.fitToCells(WCWidth.expandTabs(display), width), style)))
 
   /** Width of a `TextField` rendered with the given `lineWidth`. */
   def width(lineWidth: Int): Int = math.max(1, lineWidth)

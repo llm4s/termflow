@@ -228,6 +228,12 @@ class TextFieldSpec extends AnyFunSuite:
     val (cs, _) = render(v, 5)
     assert(cs.mkString == "     ")
 
+  test("a tab takes the same cells focused and unfocused"):
+    val s = TextField.State.of("a\tb")
+    for focused <- List(true, false) do
+      val (cs, _) = render(TextField.view(s, lineWidth = 8, focused = focused), 8)
+      assert(cs.mkString == "a    b  ")
+
   test("unfocused render of populated buffer shows the buffer left-aligned"):
     val v       = TextField.view(TextField.State.of("hi"), lineWidth = 6)
     val (cs, _) = render(v, 6)

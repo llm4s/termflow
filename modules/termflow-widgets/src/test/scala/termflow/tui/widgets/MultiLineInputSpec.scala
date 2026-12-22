@@ -263,6 +263,44 @@ class MultiLineInputSpec extends AnyFunSuite:
           assert(WCWidth.stringWidth(segments.map(_.txt).mkString) == 10)
         case other => fail(s"expected one TextNode, got $other")
 
+  private def rows(s: MultiLineInput.State, width: Int): List[String] =
+    MultiLineInput.render(s, width, height = 5).map {
+      case TextNode(_, _, segments) => segments.map(_.txt).mkString
+      case other                    => fail(s"expected a TextNode, got $other")
+    }
+
+  /** Cell of the reverse-video cursor on the first row. */
+  private def cursorCell(s: MultiLineInput.State, width: Int): Int =
+    MultiLineInput.render(s, width, height = 5).head match
+      case TextNode(_, _, before :: Text(" " | "a" | "b" | "c", style) :: _) if style == summon[Theme].inverse =>
+        WCWidth.stringWidth(before.txt)
+      case other => fail(s"expected a cursor row, got $other")
+
+  test("a tab takes four cells wherever the cursor is, and stays a tab in the text"):
+    val s = MultiLineInput.State(lines = Vector("a\tb", "c"))
+    for (col, cell) <- List(0 -> 0, 1 -> 1, 2 -> 5, 3 -> 6) do
+      val at = s.copy(cursorCol = col)
+      assert(rows(at, 10).head == "a    b    ")
+      assert(cursorCell(at, 10) == cell)
+    val below = MultiLineInput.handleKey[String](s, InputKey.ArrowDown)._1
+    assert(rows(below, 10).head == "a    b")
+    assert(MultiLineInput.handleKey[String](below, InputKey.ArrowUp)._1.text == "a\tb\nc")
+
+  test("a row with tabs scrolls sideways at exactly width cells with the cursor in view"):
+    val line = "a\tb\t\tc" * 4
+    for
+      width <- 1 to 12
+      col   <- 0 to line.length
+    do
+      val s = MultiLineInput.State(lines = Vector(line), cursorCol = col)
+      assert(WCWidth.stringWidth(rows(s, width).head) == width)
+      val lineCell = line.take(col).map(ch => if ch == '\t' then 4 else 1).sum
+      assert(cursorCell(s, width) == math.min(lineCell, width - 1))
+
+  test("a row without the cursor counts its tabs when it is clipped"):
+    val s = MultiLineInput.State(lines = Vector("", "\tabc", "\tabcd", "abcde\tx"))
+    assert(rows(s, 7).tail == List("    abc", "    ab…", "abcde …"))
+
   test("render returns Nil for non-positive size"):
     val s = MultiLineInput.State.empty
     assert(MultiLineInput.render(s, width = 0, height = 5).isEmpty)

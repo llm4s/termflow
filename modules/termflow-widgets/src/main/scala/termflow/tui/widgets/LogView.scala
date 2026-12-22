@@ -13,7 +13,8 @@ import termflow.tui.*
  * common live-feed view), positive values scroll back into history.
  *
  * Long lines are wrapped to fit `width` when `wrap = true` (default),
- * or truncated with a trailing `…` when `wrap = false`. Rendering
+ * or truncated with a trailing `…` when `wrap = false`. A tab is drawn
+ * as four spaces. Rendering
  * reads the buffer from the end and stops at the top of the viewport,
  * so its cost depends on `scrollOffset`, not on the buffer size.
  * [[displayLineCount]] and [[maxScroll]] read every line.
@@ -96,13 +97,14 @@ object LogView:
   /**
    * Wrap a single line into chunks of at most `width` cells, never splitting
    * a surrogate pair or a combining mark from its base. A wide glyph that
-   * cannot fit a one-cell row is shown as a space.
+   * cannot fit a one-cell row is shown as a space, and a tab as four spaces.
    */
   def wrapLine(line: String, width: Int): Vector[String] =
     val w       = math.max(1, width)
+    val text    = WCWidth.expandTabs(line)
     val builder = Vector.newBuilder[String]
-    foreachRow(line, w) { (start, end) =>
-      val chunk = line.substring(start, end)
+    foreachRow(text, w) { (start, end) =>
+      val chunk = text.substring(start, end)
       builder += (if WCWidth.stringWidth(chunk) > w then " " else chunk)
     }
     builder.result()
@@ -110,7 +112,7 @@ object LogView:
   /** Number of rows [[wrapLine]] returns, without building them. */
   private def rowCount(line: String, width: Int): Int =
     var count = 0
-    foreachRow(line, width)((_, _) => count += 1)
+    foreachRow(WCWidth.expandTabs(line), width)((_, _) => count += 1)
     count
 
   /** Call `f` with the start and end index of each row of the wrapped `line`. */
@@ -129,12 +131,13 @@ object LogView:
       i += Character.charCount(cp)
     f(start, line.length)
 
-  /** Truncate a single line to `width`, appending `…` if it doesn't fit. */
+  /** Truncate a single line to `width`, appending `…` if it doesn't fit. A tab becomes four spaces. */
   def truncateLine(line: String, width: Int): String =
-    val w = math.max(1, width)
-    if WCWidth.stringWidth(line) <= w then line
+    val w    = math.max(1, width)
+    val text = WCWidth.expandTabs(line)
+    if WCWidth.stringWidth(text) <= w then text
     else if w == 1 then ellipsis
-    else WCWidth.clipToCells(line, w - 1) + ellipsis
+    else WCWidth.clipToCells(text, w - 1) + ellipsis
 
   /**
    * Slice `displayLines` into the visible window: `height` lines anchored

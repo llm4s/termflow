@@ -51,7 +51,8 @@ Placeholder text renders dim+italic until the user types.
 ### MultiLineInput
 
 Multi-line editor. Cursor row uses reverse-video (TextField-style) so
-it embeds cleanly in any layout. Tab inserts a literal `\t`.
+it embeds cleanly in any layout. Tab inserts a literal `\t`, drawn as
+four spaces.
 Grapheme-aware navigation across all four arrows, Backspace, Delete.
 
 ```scala

@@ -24,7 +24,8 @@ import termflow.tui.TuiPrelude.*
  * commandeer the hardware cursor — same approach as
  * [[termflow.tui.widgets.TextField]]. Lines too wide for the viewport
  * are clipped with a trailing `…`; vertical scrolling lifts the top
- * row off-screen when the cursor moves below the visible window.
+ * row off-screen when the cursor moves below the visible window. A tab
+ * is drawn as four spaces.
  *
  * The widget is purely presentational. State lives in the calling app:
  *
@@ -274,13 +275,13 @@ object MultiLineInput:
       val viewRow  = rowIdx - viewBegin
       val rowAt    = Coord(at.x, at.y + viewRow)
       val isCursor = rowIdx == s.cursorRow
-      val text     = s.lines(rowIdx)
       if isCursor then
         // Render the cursor row as a TextNode with a reverse-video cell
         // at the cursor column. Same pattern as TextField — the renderer
         // needs no help and the cursor stays visible inside any embedding.
-        renderCursorRow(text, s.cursorCol, width, rowAt, style, cursorStyle)
+        renderCursorRow(s.lines(rowIdx), s.cursorCol, width, rowAt, style, cursorStyle)
       else
+        val text = WCWidth.expandTabs(s.lines(rowIdx))
         val clipped =
           if WCWidth.stringWidth(text) <= width then text
           else WCWidth.clipToCells(text, math.max(1, width - 1)) + "…"
@@ -312,7 +313,7 @@ object MultiLineInput:
    * `viewportWidth` cells (at least 1). Shared with [[widgets.TextField]].
    */
   private[widgets] def renderCursorRow(
-    text: String,
+    line: String,
     cursorCol: Int,
     viewportWidth: Int,
     at: Coord,
@@ -320,9 +321,12 @@ object MultiLineInput:
     cursorStyle: Style
   ): VNode =
     val width   = math.max(1, viewportWidth)
-    val clamped = math.max(0, math.min(text.length, cursorCol))
+    val clamped = math.max(0, math.min(line.length, cursorCol))
     // Step back to the start of the grapheme, so a cursor inside one never splits it.
-    val cur = if clamped < text.length then Grapheme.previousBoundary(text, clamped + 1) else clamped
+    val lineCur = if clamped < line.length then Grapheme.previousBoundary(line, clamped + 1) else clamped
+    // A cursor on a tab is drawn on the first of its cells.
+    val text = WCWidth.expandTabs(line)
+    val cur  = WCWidth.expandTabs(line.substring(0, lineCur)).length
 
     // The cursor row, unlike the other rows, used to emit the entire line
     // verbatim — so a line longer than the viewport overflowed `width`

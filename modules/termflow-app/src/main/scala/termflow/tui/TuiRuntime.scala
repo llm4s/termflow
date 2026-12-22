@@ -290,9 +290,11 @@ object TuiRuntime:
 
           case Cmd.RequestAttention =>
             terminalBackend.requestAttention()
+            shouldRender = true
 
           case Cmd.Notify(title, body) =>
             terminalBackend.notify(title, body)
+            shouldRender = true
 
       while !shouldExit do
         val cmd = bus.take()

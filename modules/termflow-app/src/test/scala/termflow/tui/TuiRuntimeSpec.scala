@@ -305,6 +305,45 @@ class TuiRuntimeSpec extends AnyFunSuite:
     assert(backend.attentionCalls.get() >= 1, "RequestAttention should reach the backend")
     assert(backend.notifyCalls.get() >= 1, "Notify should reach the backend")
 
+  List[(String, Cmd[Unit])](
+    "RequestAttention"       -> Cmd.RequestAttention,
+    "Notify"                 -> Cmd.Notify("Build", "done"),
+    "NoCmd"                  -> Cmd.NoCmd,
+    "TermFlowErrorCmd"       -> Cmd.TermFlowErrorCmd(TermFlowError.Unexpected("boom")),
+    "GCmd"                   -> Cmd.GCmd(()),
+    "FCmd without onEnqueue" -> Cmd.FCmd(Future.never, (_: Unit) => Cmd.NoCmd, onEnqueue = None),
+    "FCmd with onEnqueue"    -> Cmd.FCmd(Future.never, (_: Unit) => Cmd.NoCmd, onEnqueue = Some(()))
+  ).foreach { (name, cmd) =>
+    test(s"a model returned with $name is drawn without waiting for another command"):
+      val drawn = new java.util.concurrent.CountDownLatch(1)
+
+      object App extends TuiApp[Int, Unit]:
+        override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+          // Exit is only published once the new model is drawn, or on timeout.
+          val stopper = new Thread(() =>
+            drawn.await(2, java.util.concurrent.TimeUnit.SECONDS): Unit
+            ctx.publish(Cmd.Exit)
+          )
+          stopper.setDaemon(true)
+          stopper.start()
+          Tui(0, Cmd.GCmd(()))
+        override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+          if model == 0 then Tui(1, cmd) else Tui(model)
+        override def view(model: Int): RootNode =
+          if model == 1 then drawn.countDown()
+          RootNode(80, 24, children = List.empty, input = None)
+        override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+      TuiRuntime.run(
+        app = App,
+        renderer = new NoopRenderer,
+        terminalBackend = new TestTerminalBackend,
+        config = TestConfig
+      )
+
+      assert(drawn.getCount == 0, s"the model returned with $name was never drawn")
+  }
+
   test("runtime restores cursor and exits alt buffer when render is interrupted"):
     final class StopRuntime extends RuntimeException("stop-runtime")
 

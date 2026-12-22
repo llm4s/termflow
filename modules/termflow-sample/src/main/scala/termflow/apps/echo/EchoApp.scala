@@ -145,7 +145,4 @@ object EchoApp:
 
     // === Helpers ===
     private def wrapText(text: String, maxWidth: Int): List[String] =
-      text.split("\n").toList.flatMap { line =>
-        if line.length <= maxWidth then List(line)
-        else line.grouped(maxWidth).toList
-      }
+      text.split("\n").toList.flatMap(widgets.LogView.wrapLine(_, maxWidth))

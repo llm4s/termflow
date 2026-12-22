@@ -229,12 +229,13 @@ object EditorApp:
       case Msg.KeyError(_) => StepResult.StayInModel(m)
       case Msg.KeyPressed(k) =>
         m.dialog match
-          case Some(d) =>
-            val next = handleDialogKey(m, d, k)
-            // ConfirmQuit's "yes" closes the dialog with status "quit".
-            if next.dialog.isEmpty && next.status == "quit" then StepResult.ExitNow(next)
-            else StepResult.StayInModel(next)
-          case None => handleNormalKey(m, k)
+          case Some(d) => exitIfQuit(handleDialogKey(m, d, k))
+          case None    => handleNormalKey(m, k)
+
+  /** A quit that needs no (more) confirmation leaves no dialog and status "quit". */
+  private def exitIfQuit(m: Model): StepResult =
+    if m.dialog.isEmpty && m.status == "quit" then StepResult.ExitNow(m)
+    else StepResult.StayInModel(m)
 
   private def handleDialogKey(m: Model, d: Dialog, k: KeyDecoder.InputKey): Model =
     import KeyDecoder.InputKey.*
@@ -278,9 +279,7 @@ object EditorApp:
     import KeyDecoder.InputKey.*
     k match
       // Quit shortcuts.
-      case Ctrl('Q') | Ctrl('C') =>
-        val nm = requestQuit(m)
-        if nm.dialog.isEmpty then StepResult.ExitNow(nm) else StepResult.StayInModel(nm)
+      case Ctrl('Q') | Ctrl('C') => exitIfQuit(requestQuit(m))
 
       // Buffer + IO shortcuts.
       case Ctrl('N') => StepResult.StayInModel(newBuffer(m))
@@ -298,7 +297,7 @@ object EditorApp:
                 val r         = widgets.MenuBar.handleKey(m.menu, k)
                 val withState = m.copy(menu = r.state)
                 r.picked match
-                  case Some((mi, ii)) => StepResult.StayInModel(applyMenuPick(withState, mi, ii))
+                  case Some((mi, ii)) => exitIfQuit(applyMenuPick(withState, mi, ii))
                   case None           => StepResult.StayInModel(withState)
           case Focus.Editor =>
             // Forward to MultiLineInput.
@@ -384,7 +383,7 @@ object EditorApp:
       val style =
         if idx == m.active then Style(fg = theme.background, bg = theme.primary, bold = true)
         else Style(fg = theme.foreground)
-      val text = b.label.padTo(math.max(8, w - 1), ' ').take(math.max(1, w - 1))
+      val text = WCWidth.fitToCells(b.label, math.max(1, w - 1))
       TextNode(origin.x, origin.y + 1 + idx, List(Text(text, style)))
     }
     val _ = h

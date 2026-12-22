@@ -57,7 +57,7 @@ object Dialogs:
     choices: List[Choice],
     position: OverlayPosition = OverlayPosition.Centered
   )(using theme: Theme): Overlay =
-    val titleLen   = WCWidth.stringWidth(title) + 4 // " <title> "
+    val titleLen   = titleWidth(title)
     val bodyLen    = (0 :: body.map(WCWidth.stringWidth)).max + 4
     val actionsLen = choiceWidth(choices) + 4
     val width      = math.max(40, math.max(titleLen, math.max(bodyLen, actionsLen)))
@@ -138,7 +138,7 @@ object Dialogs:
     position: OverlayPosition = OverlayPosition.Centered
   )(using theme: Theme): Overlay =
     val choices    = List(Choice(okLabel, okFocused), Choice(cancelLabel, !okFocused))
-    val titleLen   = WCWidth.stringWidth(title) + 4
+    val titleLen   = titleWidth(title)
     val promptLen  = WCWidth.stringWidth(prompt) + 4
     val actionsLen = choiceWidth(choices) + 4
     val minInner   = math.max(WCWidth.stringWidth(prefix + value) + 4, 24)
@@ -251,7 +251,7 @@ object Dialogs:
     val clampedSelectedIndex =
       if items.isEmpty then -1 else math.max(0, math.min(items.size - 1, selectedIndex))
     val choices    = List(Choice(okLabel, okFocused), Choice(cancelLabel, !okFocused))
-    val titleLen   = WCWidth.stringWidth(title) + 4
+    val titleLen   = titleWidth(title)
     val actionsLen = choiceWidth(choices) + 4
     val itemLen    = (0 +: items.map(a => WCWidth.stringWidth(render(a)))).max + 6
     val width      = math.max(40, math.max(titleLen, math.max(actionsLen, itemLen)))
@@ -313,7 +313,7 @@ object Dialogs:
     actions: List[Choice],
     position: OverlayPosition = OverlayPosition.Centered
   )(using theme: Theme): Overlay =
-    val titleLen = WCWidth.stringWidth(title) + 4
+    val titleLen = titleWidth(title)
     val itemLen  = (0 :: actions.map(a => WCWidth.stringWidth(a.label))).max + 6
     val width    = math.max(30, math.max(titleLen, itemLen))
     val height   = 4 + math.max(1, actions.size)
@@ -510,7 +510,7 @@ object Dialogs:
       if entries.isEmpty then -1 else math.max(0, math.min(entries.size - 1, selectedIndex))
 
     val pathStr    = currentPath.toString
-    val titleLen   = WCWidth.stringWidth(title) + 4
+    val titleLen   = titleWidth(title)
     val pathLen    = WCWidth.stringWidth(pathStr) + 8 // "Path: " + name + padding
     val actionsLen = choiceWidth(choices) + 4
     val sizeColLen = if showSizes then 10 else 0
@@ -696,7 +696,7 @@ object Dialogs:
     val activeFrames = if frames.isEmpty then defaultSpinnerFrames else frames
     val frame        = activeFrames(((tick % activeFrames.length).toInt + activeFrames.length) % activeFrames.length)
     val choices      = cancelLabel.toList.map(label => Choice(label, focused = true))
-    val titleLen     = WCWidth.stringWidth(title) + 4
+    val titleLen     = titleWidth(title)
     val bodyLen      = WCWidth.stringWidth(body) + 4 + 4 // " spinner  body  "
     val actionsLen   = if choices.isEmpty then 0 else choiceWidth(choices) + 4
     val width        = math.max(40, math.max(titleLen, math.max(bodyLen, actionsLen)))
@@ -728,6 +728,9 @@ object Dialogs:
     )
 
   // ---- internals -----------------------------------------------------------
+
+  /** Box width needed for a title on the top border: `┌─ title ┐`. */
+  private[tui] def titleWidth(title: String): Int = WCWidth.stringWidth(title) + 5
 
   private def choiceWidth(choices: List[Choice]): Int =
     if choices.isEmpty then 0

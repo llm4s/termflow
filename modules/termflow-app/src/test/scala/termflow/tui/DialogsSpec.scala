@@ -451,7 +451,7 @@ class DialogsSpec extends AnyFunSuite:
   private def assertInsideBox(o: Overlay): Unit =
     o.children.foreach {
       case TextNode(x, _, runs) =>
-        val text = runs.map(_.txt).mkString.stripTrailing
+        val text = runs.map(_.txt).mkString
         val end  = x.value + WCWidth.stringWidth(text) - 1
         assert(end < o.width, s"[$text] ends at column $end of a ${o.width}-column dialog")
       case _ => ()
@@ -462,24 +462,30 @@ class DialogsSpec extends AnyFunSuite:
     val choices = List(Dialogs.Choice(wide, focused = true), Dialogs.Choice("🎉", focused = false))
     val dialogs = List(
       Dialogs.message("T", List(wide), Nil)                                              -> 64,
-      Dialogs.message(wide, Nil, Nil)                                                    -> 64,
+      Dialogs.message(wide, Nil, Nil)                                                    -> 65,
       Dialogs.message("T", Nil, choices)                                                 -> 76,
-      Dialogs.textInput(wide, "P", "")                                                   -> 64,
+      Dialogs.textInput(wide, "P", "")                                                   -> 65,
       Dialogs.textInput("T", wide, "")                                                   -> 64,
       Dialogs.textInput("T", "P", wide)                                                  -> 68,
-      Dialogs.listSelect(wide, List("a"), 0)                                             -> 64,
+      Dialogs.listSelect(wide, List("a"), 0)                                             -> 65,
       Dialogs.listSelect("T", List(wide), 0)                                             -> 66,
-      Dialogs.actionList(wide, Nil)                                                      -> 64,
+      Dialogs.actionList(wide, Nil)                                                      -> 65,
       Dialogs.actionList("T", choices)                                                   -> 66,
-      Dialogs.waiting(wide, "B", 0L)                                                     -> 64,
+      Dialogs.waiting(wide, "B", 0L)                                                     -> 65,
       Dialogs.waiting("T", wide, 0L)                                                     -> 68,
-      Dialogs.fileDialog(wide, Paths.get("/"), Nil, 0)                                   -> 64,
+      Dialogs.fileDialog(wide, Paths.get("/"), Nil, 0)                                   -> 65,
       Dialogs.fileDialog("T", Paths.get("/"), List(Dialogs.FileEntry.File(wide, 1L)), 0) -> 74
     )
     dialogs.zipWithIndex.foreach { case ((o, width), i) =>
       assert(o.width == width, s"dialog $i")
       assertInsideBox(o)
     }
+  }
+
+  test("a title that decides the width leaves the top-right corner intact") {
+    val o     = Dialogs.message("t" * 50, Nil, Nil)
+    val frame = AnsiRenderer.buildFrame(RootNode(o.width, o.height, o.children, None))
+    assert(frame.cells(0).map(_.ch).mkString.endsWith("t ┐"))
   }
 
   test("Dialogs.textInput keeps cursor and prefix as UTF-16 offsets") {

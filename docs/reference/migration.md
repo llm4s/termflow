@@ -28,6 +28,10 @@ val ansi  = AnsiRenderer.diff(None, frame, depth, extendedStyles).ansi
 `inputPatch`, keep the last frame and pass `Some(previousFrame)` instead
 of `None`: only the rows that changed are repainted.
 
+### `Tree` no longer takes `unicode`
+
+Drop the `unicode` argument from `Tree(...)`, `Tree.expandedFor`, `Tree.collapsedFor`, `Tree.leafFor` and `Tree.rowWidth`; it had no effect.
+
 ### `Ctrl+C` is a key, not a signal
 
 `Ctrl+C` now arrives as `InputKey.Ctrl('C')` and no longer raises SIGINT,

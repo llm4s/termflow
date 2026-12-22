@@ -157,6 +157,19 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(d.model.status == "quit")
     assert(d.exited)
 
+  test("Menu File → Quit exits when nothing is dirty and confirms otherwise"):
+    def quitViaMenu(before: InputKey*): TuiTestDriver[EditorApp.Model, EditorApp.Msg] =
+      val d = TuiTestDriver(EditorApp.App, width = 80, height = 24)
+      d.init()
+      // F2 focuses the bar, Enter opens File, Up wraps to its last item (Quit).
+      (before ++ Seq(KeySim.f(2), KeySim.Enter, KeySim.ArrowUp, KeySim.Enter))
+        .foreach(k => d.send(EditorApp.Msg.KeyPressed(k)))
+      d
+    assert(quitViaMenu().exited)
+    val dirty = quitViaMenu(KeySim.char('x'))
+    assert(!dirty.exited)
+    assert(dirty.model.dialog.exists(_.isInstanceOf[EditorApp.Dialog.ConfirmQuit]))
+
   // ---- Menu integration --------------------------------------------------
 
   test("F2 moves focus to the menu bar; Esc returns to the editor"):

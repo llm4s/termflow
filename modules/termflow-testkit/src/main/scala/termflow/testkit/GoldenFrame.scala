@@ -1,6 +1,7 @@
 package termflow.testkit
 
 import termflow.tui.AnsiRenderer.RenderFrame
+import termflow.tui.WCWidth
 
 /**
  * Serialize a `RenderFrame` to a human-reviewable golden-file format.
@@ -75,7 +76,7 @@ object GoldenFrame:
         val diffCol = firstDiffIndex(e, a)
         if diffCol >= 0 then
           // Anchor the arrow under the first differing character.
-          val _ = sb.append("              ").append(" " * diffCol).append("^\n")
+          val _ = sb.append("              ").append(" " * WCWidth.stringWidth(e.take(diffCol))).append("^\n")
         shown += 1
       row += 1
     if shown == 0 then sb.append("  (diff present but not localized)\n")

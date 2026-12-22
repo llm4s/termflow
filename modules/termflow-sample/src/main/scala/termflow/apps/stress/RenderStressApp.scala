@@ -133,9 +133,7 @@ object RenderStressApp:
       val prefix         = "[]> "
       val renderedPrompt = Prompt.renderWithPrefix(m.prompt, prefix)
 
-      def fitPad(raw: String): String =
-        val clipped = if raw.length <= contentWidth then raw else raw.take(contentWidth)
-        if clipped.length < contentWidth then clipped + (" " * (contentWidth - clipped.length)) else clipped
+      def fitPad(raw: String): String = WCWidth.fitToCells(raw, contentWidth)
 
       val phase      = m.frame % 4
       val frames     = Array("|", "/", "-", "\\")

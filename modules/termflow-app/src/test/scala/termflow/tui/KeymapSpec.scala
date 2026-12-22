@@ -179,6 +179,22 @@ class KeymapSpec extends AnyFunSuite:
     assert(ov.width >= "Help".length + 4)
     assert(ov.height >= 4)
 
+  test("KeymapHelp.overlay sizes and pads by display width and keeps its corner"):
+    given Theme = Theme.dark
+    val km = ChordKeymap
+      .empty[DemoMsg]
+      .bind(InputKey.CharKey('中'), DemoMsg.Quit)
+      .bind(InputKey.CharKey('a'), DemoMsg.A)
+    def rows(o: Overlay): List[String] =
+      val frame = AnsiRenderer.buildFrame(RootNode(o.width, o.height, o.children, None))
+      frame.cells.toList.map(_.filter(_.width > 0).map(_.renderedGlyph).mkString)
+
+    val byRows = KeymapHelp.overlay("T", km, (_: DemoMsg) => "说明")
+    assert(byRows.width == 2 + 2 + 4 + 4)
+    assert(rows(byRows).contains("│ 中  说明 │"))
+    assert(rows(byRows).contains("│ a   说明 │"))
+    assert(rows(KeymapHelp.overlay("帮助" * 5, km, (_: DemoMsg) => "x")).head.endsWith("助 ┐"))
+
   test("layered keymaps form a baseline plus app-specific overrides"):
     val baseline = Keymap.quit(DemoMsg.Quit) ++
       Keymap.focus(next = DemoMsg.NextFocus, previous = DemoMsg.A)

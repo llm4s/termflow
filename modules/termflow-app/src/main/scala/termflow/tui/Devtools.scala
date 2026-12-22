@@ -184,14 +184,14 @@ object Devtools:
           val rel = f.timestampMillis - base
           val msg = f.msg.fold("(initial)")(_.toString)
           sb.append(
-            f"  #${f.index}%4d | t=+${rel}%5dms | ${truncate(msg, 32)}%-32s | ${truncate(f.model.toString, 60)}\n"
+            f"  #${f.index}%4d | t=+${rel}%5dms | ${WCWidth.fitToCells(truncate(msg, 32), 32)} | ${truncate(f.model.toString, 60)}\n"
           )
         }
         sb.toString
 
-    private def truncate(s: String, maxLen: Int): String =
-      if s.length <= maxLen then s
-      else s.take(math.max(0, maxLen - 1)) + "…"
+    private def truncate(s: String, maxCells: Int): String =
+      if WCWidth.stringWidth(s) <= maxCells then s
+      else WCWidth.clipToCells(s, maxCells - 1) + "…"
 
   object History:
 
@@ -338,7 +338,7 @@ object Devtools:
       val size    = frames.size
       val clamped = math.max(0, math.min(math.max(0, size - 1), cursor))
 
-      val headerLabel = s"$title (${size}/${history.capacity})".take(w).padTo(w, ' ')
+      val headerLabel = WCWidth.fitToCells(s"$title (${size}/${history.capacity})", w)
       val headerStyle = Style(fg = theme.primary, bold = true)
       val headerRow   = TextNode(at.x, at.y, List(Text(headerLabel, headerStyle)))
       val divider     = TextNode(at.x, at.y + 1, List(Text("─" * w, Style(fg = theme.primary))))
@@ -360,7 +360,7 @@ object Devtools:
           val rel        = f.timestampMillis - baseTs
           val msgText    = f.msg.fold("(initial)")(_.toString)
           val line       = f"#${f.index}%4d · +${rel}%5dms · ${msgText}"
-          val truncated  = line.take(w - 2).padTo(w - 2, ' ')
+          val truncated  = WCWidth.fitToCells(line, w - 2)
           val isSelected = idx == clamped
           val showCursor = isSelected && focused
           val prefix     = if showCursor then "▸ " else "  "

@@ -308,7 +308,7 @@ enum VNode:
     case TextNode(_, _, _)                => 1
     case BoxNode(_, _, width, _, _, _, _) => width
     case InputNode(_, _, prompt, _, _, lineWidth, _) =>
-      if lineWidth > 0 then lineWidth else prompt.length + 1
+      if lineWidth > 0 then lineWidth else WCWidth.stringWidth(prompt) + 1
 
   /** Height of this node in cells. Always `1` for text and input nodes. */
   def height: Int = this match

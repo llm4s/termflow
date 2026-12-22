@@ -52,8 +52,9 @@ trait TerminalBackend extends TerminalInfo:
   /**
    * Show a desktop notification (iTerm2 / kitty / VTE) or fall back to BEL.
    *
-   * The body is interpreted as plain text. Carets, semicolons, and ESC bytes
-   * inside `title` / `body` are stripped to avoid breaking the OSC sequence.
+   * The body is interpreted as plain text. Control characters
+   * inside `title` / `body` (ESC included) are stripped to avoid breaking the
+   * OSC sequence; everything else, semicolons included, is kept.
    *
    * No-ops when [[Capabilities.notifications]] is `Disabled`.
    */

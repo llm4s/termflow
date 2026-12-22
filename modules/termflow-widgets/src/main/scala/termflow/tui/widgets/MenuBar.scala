@@ -67,9 +67,7 @@ object MenuBar:
    *   - `←` / `→`        — move cursor between menu titles (or close
    *                        the open menu and move to the next/prev one)
    *   - `↑` / `↓`        — when a menu is open, move the item cursor;
-   *                        when collapsed, opens the cursor menu (↓)
-   *                        or the previous menu (↑) — symmetry with
-   *                        most modal UIs.
+   *                        when collapsed, both open the cursor menu.
    *   - `Enter` / Space  — open the cursor menu, or pick the cursor
    *                        item when a menu is open.
    *   - `Esc`            — close the open menu (or no-op when bar is

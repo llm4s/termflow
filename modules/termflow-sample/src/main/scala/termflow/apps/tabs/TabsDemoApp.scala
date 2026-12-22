@@ -134,7 +134,7 @@ object TabsDemoApp:
         labels = m.tabs.map(t => s"${m.tabs.indexOf(t) + 1}:${t.name}"),
         activeIndex = m.activeTab
       )
-      val statusFit  = if m.status.length <= innerWidth then m.status else m.status.take(innerWidth)
+      val statusFit  = WCWidth.clipToCells(m.status, innerWidth)
       val headerText = s"Active: ${active.name} | counter=${active.counter}"
       val headerFit  = if headerText.length <= innerWidth then headerText else headerText.take(innerWidth)
 
@@ -156,7 +156,7 @@ object TabsDemoApp:
         if notes.isEmpty then List(Layout.Elem(TextNode(1.x, 1.y, List(Text("(none)", Style(fg = White))))))
         else
           notes.map { line =>
-            val text = if line.length <= innerWidth then line else line.take(innerWidth)
+            val text = WCWidth.clipToCells(line, innerWidth)
             Layout.Elem(TextNode(1.x, 1.y, List(Text(s"- $text", Style(fg = White)))))
           }
 

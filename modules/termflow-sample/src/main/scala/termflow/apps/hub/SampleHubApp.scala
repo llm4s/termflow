@@ -88,7 +88,7 @@ object SampleHubApp:
           "0  | exit           -> quit hub"
         ).map(line => if line.length <= innerWidth then line else line.take(innerWidth))
 
-        val status    = if m.message.length <= innerWidth then m.message else m.message.take(innerWidth)
+        val status    = WCWidth.clipToCells(m.message, innerWidth)
         val boxHeight = 5 + menu.length + 4
         val children: List[VNode] = List(
           BoxNode(1.x, 1.y, boxWidth, boxHeight, children = Nil, style = Style(border = true, fg = Blue)),

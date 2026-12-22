@@ -1184,7 +1184,7 @@ object Stage1ShowcaseApp:
     private def actionListHitTest(m: Model): HitTest[Int] =
       val title    = "Quick actions"
       val labels   = Vector("Cycle theme", "Cycle border", "Open list dialog")
-      val titleLen = title.length + 4
+      val titleLen = title.length + 5
       val itemLen  = (0 +: labels.map(_.length)).max + 6
       val width    = math.max(30, math.max(titleLen, itemLen))
       val height   = 4 + math.max(1, labels.size)
@@ -1630,18 +1630,15 @@ object Stage1ShowcaseApp:
         at = Coord(2.x, 4.y),
         style = Some(Style(fg = theme.success))
       )
-      val txt  = m.lastTextInput.map(s => s"\"${truncate(s, 24)}\"").getOrElse("—")
+      val txt  = m.lastTextInput.map(s => s"\"${widgets.LogView.truncateLine(s, 24)}\"").getOrElse("—")
       val pick = m.lastListPick.getOrElse("—")
-      val file = m.lastFilePick.map(truncate(_, 26)).getOrElse("—")
+      val file = m.lastFilePick.map(widgets.LogView.truncateLine(_, 26)).getOrElse("—")
       val results = List(
         TextNode(2.x, 10.y, List("Last text input: ".text, txt.themed(_.info))),
         TextNode(2.x, 11.y, List("Last list pick:  ".text, pick.themed(_.info))),
         TextNode(2.x, 12.y, List("Last file pick:  ".text, file.themed(_.info)))
       )
       panel(r, theme, (title :: intro :: historyRows) ++ results)
-
-    private def truncate(s: String, max: Int): String =
-      if s.length <= max then s else s.take(max - 1) + "…"
 
     /**
      * Body content for the main "Showcase" tab — the original 7-panel

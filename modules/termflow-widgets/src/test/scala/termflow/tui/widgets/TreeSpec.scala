@@ -83,19 +83,6 @@ class TreeSpec extends AnyFunSuite:
     assert(texts(3) == "    README.md")
   }
 
-  test("unicode flag is ignored — glyphs are now ASCII by default") {
-    val nodes = Tree(
-      roots = sampleTree,
-      expanded = Set("src"),
-      selectedIndex = -1,
-      render = (_: Node).name,
-      unicode = false
-    )
-    val texts = textsOf(nodes)
-    assert(texts(0).startsWith("[-] src"))
-    assert(texts(2).contains("[+] util"), s"got: '${texts(2)}'")
-  }
-
   test("selectedIndex highlights exactly one row in the theme primary slot") {
     val nodes = Tree(
       roots = sampleTree,

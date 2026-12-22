@@ -166,6 +166,17 @@ class DevtoolsPanelSpec extends AnyFunSuite:
     // The first body row should NOT be the initial snapshot (it scrolled away).
     assert(!cs(2).mkString.contains("(initial)"))
 
+  test("rows and title are fitted by display width"):
+    val h = Devtools.History.empty[String, Int](8).record("中" * 30, 1, atMillis = 0L)
+    val v = Devtools.Panel.view(h, cursor = 0, width = 40, visibleRows = 2, title = "历史" * 15)
+    v match
+      case BoxNode(_, _, _, _, children, _, _) =>
+        children.foreach {
+          case TextNode(_, _, runs) => assert(runs.map(r => WCWidth.stringWidth(r.txt)).sum == 40)
+          case other                => fail(s"unexpected $other")
+        }
+      case other => fail(s"unexpected $other")
+
   test("view composes inside Layout.column with the expected measure"):
     val h = buildHistory(3)
     val v = Devtools.Panel.view(h, cursor = 0, width = 40, visibleRows = 5)

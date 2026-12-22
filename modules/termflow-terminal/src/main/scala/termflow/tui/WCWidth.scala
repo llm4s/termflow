@@ -62,6 +62,45 @@ object WCWidth:
     total
 
   /**
+   * Longest prefix of `s` whose display width is at most `maxCells`, never
+   * splitting a wide glyph or surrogate pair. Zero-width and control
+   * characters are kept and count as 0 cells. Empty when `maxCells <= 0`.
+   */
+  def clipToCells(s: String, maxCells: Int): String =
+    if maxCells <= 0 then ""
+    else
+      var w = 0
+      var i = 0
+      while i < s.length do
+        val cp = s.codePointAt(i)
+        w += math.max(0, codePointWidth(cp))
+        if w > maxCells then return s.substring(0, i)
+        i += java.lang.Character.charCount(cp)
+      s
+
+  /**
+   * [[clipToCells]], then right-pad with spaces to exactly `cells` display
+   * cells. Empty when `cells <= 0`.
+   */
+  def fitToCells(s: String, cells: Int): String =
+    val clipped = clipToCells(s, cells)
+    clipped + " " * (cells - stringWidth(clipped))
+
+  /**
+   * Smallest UTF-16 index `i` such that `stringWidth(s.take(i))` is at least
+   * `targetCells`, always on a code-point boundary; `s.length` if `s` is
+   * narrower than that. Translates a scroll column back to a string index.
+   */
+  def charIndexAtCell(s: String, targetCells: Int): Int =
+    var w = 0
+    var i = 0
+    while i < s.length && w < targetCells do
+      val cp = s.codePointAt(i)
+      w += math.max(0, codePointWidth(cp))
+      i += java.lang.Character.charCount(cp)
+    i
+
+  /**
    * Combining marks, zero-width joiner / non-joiner, and the variation
    * selectors. Sourced from Unicode general categories `Mn`, `Me`, `Cf` plus
    * the well-known explicit zero-width code points; not exhaustive but

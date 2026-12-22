@@ -280,7 +280,7 @@ object MultiLineInput:
       else
         val clipped =
           if WCWidth.stringWidth(text) <= width then text
-          else clipToWidth(text, math.max(1, width - 1)) + "…"
+          else WCWidth.clipToCells(text, math.max(1, width - 1)) + "…"
         TextNode(rowAt.x, rowAt.y, List(Text(clipped, style)))
     }
     rows
@@ -329,9 +329,9 @@ object MultiLineInput:
     // Pin the cursor to the right edge once the text to its left overflows,
     // reserving enough columns for the (possibly wide) cursor glyph.
     val startCell = math.max(0, cursorCell - math.max(0, width - cursorCharWidth))
-    val startIdx  = charIndexAtCell(text, startCell)
+    val startIdx  = WCWidth.charIndexAtCell(text, startCell)
 
-    val before = clipToWidth(text.substring(startIdx, cur), width)
+    val before = WCWidth.clipToCells(text.substring(startIdx, cur), width)
     val rest   = text.substring(cur)
     val (cursorChar, afterRaw) =
       if rest.isEmpty then (" ", "")
@@ -340,7 +340,7 @@ object MultiLineInput:
         (rest.substring(0, n), rest.substring(n))
 
     val usedCells = WCWidth.stringWidth(before) + WCWidth.stringWidth(cursorChar)
-    val after     = clipToWidth(afterRaw, math.max(0, width - usedCells))
+    val after     = WCWidth.clipToCells(afterRaw, math.max(0, width - usedCells))
     // Pad out to the viewport so the reverse-video cell stays visible even
     // when the (clipped) content is shorter than the row.
     val pad    = math.max(0, width - usedCells - WCWidth.stringWidth(after))
@@ -354,42 +354,3 @@ object MultiLineInput:
         Text(padded, base)
       )
     )
-
-  /**
-   * Truncate `text` so that the rendered cell width is at most
-   * `maxWidth`. Used by the renderer for non-cursor rows that are too
-   * wide for the viewport.
-   */
-  private def clipToWidth(text: String, maxWidth: Int): String =
-    if maxWidth <= 0 then ""
-    else
-      val sb = new StringBuilder
-      var w  = 0
-      var i  = 0
-      while i < text.length do
-        val cp  = text.codePointAt(i)
-        val cw  = WCWidth.codePointWidth(cp)
-        val n   = java.lang.Character.charCount(cp)
-        val add = math.max(0, cw)
-        if w + add > maxWidth then return sb.toString
-        sb.append(text.substring(i, i + n))
-        w += add
-        i += n
-      sb.toString
-
-  /**
-   * Smallest UTF-16 index `i` such that `WCWidth.stringWidth(text.take(i))`
-   * is at least `targetCells`. Translates a desired horizontal scroll column
-   * back to a code-point boundary (never splitting a wide glyph or surrogate
-   * pair). For pure-ASCII input this returns `targetCells`.
-   */
-  private def charIndexAtCell(text: String, targetCells: Int): Int =
-    if targetCells <= 0 then 0
-    else
-      var w = 0
-      var i = 0
-      while i < text.length && w < targetCells do
-        val cp = text.codePointAt(i)
-        w += math.max(0, WCWidth.codePointWidth(cp))
-        i += java.lang.Character.charCount(cp)
-      i

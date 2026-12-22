@@ -167,7 +167,7 @@ object MenuBar:
           val style =
             if sel then Style(fg = theme.background, bg = theme.primary, bold = true)
             else Style(fg = theme.foreground)
-          val padded = fitToCells(item, dropdownInnerWidth(menu))
+          val padded = WCWidth.fitToCells(item, dropdownInnerWidth(menu))
           TextNode(at.x + (left - 1), at.y + (1 + j), List(Text(padded, style)))
         }
         barNode :: itemNodes
@@ -237,25 +237,3 @@ object MenuBar:
       col += cellWidth + 1 // + separator
       i += 1
     None
-
-  /** Longest prefix of `s` whose display width is at most `maxCells`. */
-  private def clipToCells(s: String, maxCells: Int): String =
-    if maxCells <= 0 then ""
-    else
-      val sb = new StringBuilder
-      var w  = 0
-      var i  = 0
-      while i < s.length do
-        val cp = s.codePointAt(i)
-        val cw = math.max(0, WCWidth.codePointWidth(cp))
-        if w + cw > maxCells then return sb.toString
-        sb.append(s.substring(i, i + java.lang.Character.charCount(cp)))
-        w += cw
-        i += java.lang.Character.charCount(cp)
-      sb.toString
-
-  /** Clip `s` to `cells` display cells, then right-pad with spaces to fill. */
-  private def fitToCells(s: String, cells: Int): String =
-    val clipped = clipToCells(s, cells)
-    val w       = WCWidth.stringWidth(clipped)
-    if w >= cells then clipped else clipped + " " * (cells - w)

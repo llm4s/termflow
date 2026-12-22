@@ -249,8 +249,7 @@ object TextField:
     val width           = math.max(1, lineWidth)
     val showPlaceholder = state.buffer.isEmpty && !focused && state.placeholder.nonEmpty
     val display         = if showPlaceholder then state.placeholder else state.buffer
-    val clipped         = clipToWidth(display, width)
-    val padded          = padToWidth(clipped, width)
+    val padded          = WCWidth.fitToCells(display, width)
 
     if focused then
       // `state.cursor` is a UTF-16 code-unit offset, but `padded` is measured
@@ -260,7 +259,7 @@ object TextField:
       // when it didn't throw). Split on the cursor's *display column* instead.
       val safeCursor = math.max(0, math.min(state.buffer.length, state.cursor))
       val cursorCol  = math.min(width - 1, WCWidth.stringWidth(state.buffer.take(safeCursor)))
-      val before     = clipToWidth(padded, cursorCol)
+      val before     = WCWidth.clipToCells(padded, cursorCol)
       val rest       = padded.substring(before.length)
       val (cursorChar, after) =
         if rest.isEmpty then (" ", "")
@@ -288,37 +287,3 @@ object TextField:
 
   /** Width of a `TextField` rendered with the given `lineWidth`. */
   def width(lineWidth: Int): Int = math.max(1, lineWidth)
-
-  /**
-   * Truncate `text` so its rendered width is at most `maxWidth`.
-   *
-   * This mirrors the width-aware clipping used by `MultiLineInput` and
-   * avoids splitting wide glyphs or surrogate pairs mid-cell.
-   */
-  private def clipToWidth(text: String, maxWidth: Int): String =
-    if maxWidth <= 0 then ""
-    else
-      val sb = new StringBuilder
-      var w  = 0
-      var i  = 0
-      while i < text.length do
-        val cp  = text.codePointAt(i)
-        val cw  = WCWidth.codePointWidth(cp)
-        val n   = java.lang.Character.charCount(cp)
-        val add = math.max(0, cw)
-        if w + add > maxWidth then return sb.toString
-        sb.append(text.substring(i, i + n))
-        w += add
-        i += n
-      sb.toString
-
-  /** Pad `text` with spaces until its rendered width reaches `targetWidth`. */
-  private def padToWidth(text: String, targetWidth: Int): String =
-    if targetWidth <= 0 then ""
-    else
-      val sb = new StringBuilder(text)
-      var w  = WCWidth.stringWidth(text)
-      while w < targetWidth do
-        sb.append(' ')
-        w += 1
-      sb.toString

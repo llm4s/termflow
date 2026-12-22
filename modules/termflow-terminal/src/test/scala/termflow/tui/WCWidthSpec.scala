@@ -75,3 +75,44 @@ class WCWidthSpec extends AnyFunSuite:
     assert(WCWidth.charWidth(0x07.toChar) == -1)
     assert(WCWidth.charWidth(0x0301.toChar) == 0) // combining acute
   }
+
+  private val rocket = new String(Character.toChars(0x1f680)) // 2 chars, 2 cells
+  private val eAcute = "e\u0301"                              // 2 chars, 1 cell
+
+  test("clipToCells keeps the longest prefix that fits, never splitting a glyph") {
+    assert(WCWidth.clipToCells("hello", 3) == "hel")
+    assert(WCWidth.clipToCells("hi", 5) == "hi")
+    assert(WCWidth.clipToCells("a中b", 2) == "a") // 中 would straddle the edge
+    assert(WCWidth.clipToCells("a中b", 3) == "a中")
+    assert(WCWidth.clipToCells("a" + rocket, 2) == "a")
+    assert(WCWidth.clipToCells("a" + rocket, 3) == "a" + rocket)
+  }
+
+  test("clipToCells keeps zero-width and control characters at the edge") {
+    assert(WCWidth.clipToCells(eAcute + "x", 1) == eAcute)
+    assert(WCWidth.clipToCells("a\u0007b", 1) == "a\u0007")
+  }
+
+  test("fitToCells clips or right-pads to the exact cell width") {
+    assert(WCWidth.fitToCells("hello", 3) == "hel")
+    assert(WCWidth.fitToCells("hi", 4) == "hi  ")
+    assert(WCWidth.fitToCells("a中b", 2) == "a ") // pads the half-cell gap
+    assert(WCWidth.fitToCells(rocket, 3) == rocket + " ")
+    assert(WCWidth.fitToCells(eAcute, 2) == eAcute + " ")
+  }
+
+  test("charIndexAtCell returns a code-point boundary at or past the target") {
+    assert(WCWidth.charIndexAtCell("hello", 3) == 3)
+    assert(WCWidth.charIndexAtCell("hi", 5) == 2)
+    assert(WCWidth.charIndexAtCell("a中b", 2) == 2) // lands after 中, not inside
+    assert(WCWidth.charIndexAtCell(rocket + "x", 1) == 2)
+    assert(WCWidth.charIndexAtCell(eAcute + "x", 2) == 3)
+  }
+
+  test("cell helpers treat zero and negative widths as empty") {
+    List(0, -1).foreach { n =>
+      assert(WCWidth.clipToCells("\u0301a", n) == "")
+      assert(WCWidth.fitToCells("\u0301a", n) == "")
+      assert(WCWidth.charIndexAtCell("\u0301a", n) == 0)
+    }
+  }

@@ -356,40 +356,6 @@ object AnsiRenderer:
     out.append(moveTo(x, y + (h - 1))).append(s"${chars.bottomLeft}$horizontal${chars.bottomRight}")
     out.append(reset)
 
-  /**
-   * Longest prefix of `s` whose rendered cell width is at most `maxCells`,
-   * never splitting a code point (so wide glyphs and surrogate pairs stay
-   * whole). For pure-ASCII input this returns `s.take(maxCells)`.
-   */
-  private def takeCells(s: String, maxCells: Int): String =
-    if maxCells <= 0 then ""
-    else
-      var w = 0
-      var i = 0
-      while i < s.length do
-        val cp = s.codePointAt(i)
-        val cw = math.max(0, WCWidth.codePointWidth(cp))
-        if w + cw > maxCells then return s.substring(0, i)
-        w += cw
-        i += java.lang.Character.charCount(cp)
-      s
-
-  /**
-   * Smallest char (UTF-16) index `i` such that `WCWidth.stringWidth(s.take(i))`
-   * is at least `targetCells`. Used to translate a desired scroll column back
-   * to a code-point boundary. For pure-ASCII input this returns `targetCells`.
-   */
-  private def charIndexAtCell(s: String, targetCells: Int): Int =
-    if targetCells <= 0 then 0
-    else
-      var w = 0
-      var i = 0
-      while i < s.length && w < targetCells do
-        val cp = s.codePointAt(i)
-        w += math.max(0, WCWidth.codePointWidth(cp))
-        i += java.lang.Character.charCount(cp)
-      i
-
   private def visibleInput(inp: InputNode, rootWidth: Int): VisibleInput =
     val clampedCursor =
       if inp.cursor >= 0 && inp.cursor <= inp.prompt.length then inp.cursor
@@ -406,7 +372,7 @@ object AnsiRenderer:
     // editable suffix by rendered cell width — not UTF-16 length. Otherwise
     // CJK/emoji input overflows the declared input width or scrolls past the
     // cursor, even though cursor placement below already uses WCWidth.
-    val fixedPrefix    = takeCells(inp.prompt.take(prefixLength), width)
+    val fixedPrefix    = WCWidth.clipToCells(inp.prompt.take(prefixLength), width)
     val prefixCells    = WCWidth.stringWidth(fixedPrefix)
     val suffix         = inp.prompt.drop(prefixLength)
     val availableCells = math.max(0, width - prefixCells)
@@ -420,10 +386,10 @@ object AnsiRenderer:
         val preferredRightContext = math.min(2, math.max(0, availableCells - 1))
         val desiredStartCell      = cursorCell - availableCells + preferredRightContext + 1
         val startCell             = math.max(0, math.min(maxStartCell, desiredStartCell))
-        charIndexAtCell(suffix, startCell)
+        WCWidth.charIndexAtCell(suffix, startCell)
     val visibleSuffix =
       if availableCells == 0 then ""
-      else takeCells(suffix.drop(suffixStart), availableCells)
+      else WCWidth.clipToCells(suffix.drop(suffixStart), availableCells)
     val visibleText =
       val text  = fixedPrefix + visibleSuffix
       val cells = WCWidth.stringWidth(text)

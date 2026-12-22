@@ -12,13 +12,26 @@ patterns=(
   '^[[:space:]]*try[[:space:]]*\{[[:space:]]*$'
 )
 
+# BSD grep reports a missing path as "no match" when --include is set, so check first.
+src_dirs=(modules/*/src)
+if [[ ! -d "${src_dirs[0]}" ]]; then
+  echo "$0: no modules/*/src directories found; run from the repo root" >&2
+  exit 1
+fi
+
 status=0
 
 for pattern in "${patterns[@]}"; do
-  if rg -n --glob 'modules/**/src/**/*.scala' --pcre2 "$pattern" modules >/tmp/scala3-style-gate.out; then
+  rc=0
+  matches="$(grep -rnE --include='*.scala' "$pattern" "${src_dirs[@]}")" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
     echo "Found Scala 2 brace-style syntax matching pattern: $pattern"
-    cat /tmp/scala3-style-gate.out
+    echo "$matches"
     status=1
+  elif [[ "$rc" -ne 1 ]]; then
+    # grep exits 1 for "no match"; anything else means the check did not run.
+    echo "$0: grep failed with exit code $rc" >&2
+    exit "$rc"
   fi
 done
 

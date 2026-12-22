@@ -13,6 +13,9 @@ package termflow.tui
  * the banner participates in the normal diff/repaint pipeline. The next
  * frame without `err` paints over the banner with the app's own view.
  *
+ * Frames larger than the terminal are clipped to it, because the terminal
+ * would wrap the excess onto rows the diff believes are unchanged.
+ *
  * Lives in `termflow-app` because it depends on the app-layer types
  * `TuiRenderer`, `TermFlowError`, and `RenderMetrics`. The pure
  * `AnsiRenderer.{buildFrame, diff}` primitives stay in
@@ -29,7 +32,7 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
     terminal: TerminalBackend,
     renderMetrics: RenderMetrics
   ): Unit =
-    val baseFrame = AnsiRenderer.buildFrame(textNode)
+    val baseFrame = SimpleANSIRenderer.clip(AnsiRenderer.buildFrame(textNode), terminal.width, terminal.height)
     val currentFrame = err match
       case Some(e) => SimpleANSIRenderer.overlayErrorBanner(baseFrame, e)
       case None    => baseFrame
@@ -57,6 +60,24 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
 
 object SimpleANSIRenderer:
 
+  /** Cut `frame` down to the terminal size. An axis the terminal reports as 0 or less is unknown and left alone. */
+  private def clip(frame: AnsiRenderer.RenderFrame, columns: Int, rows: Int): AnsiRenderer.RenderFrame =
+    val width  = if columns > 0 then math.min(frame.width, columns) else frame.width
+    val height = if rows > 0 then math.min(frame.height, rows) else frame.height
+    // buildFrame can also leave half a wide glyph in the last column of a frame that fits.
+    def cutsWideGlyph = width == columns && frame.cells.exists(_(width - 1).width == 2)
+    if width == frame.width && height == frame.height && !cutsWideGlyph then frame
+    else
+      val cells = frame.cells.take(height).map { row =>
+        val clipped = row.take(width)
+        val last    = clipped(width - 1)
+        if last.width == 2 && width == columns then clipped(width - 1) = last.copy(ch = ' ', width = 1, glyph = " ")
+        clipped
+      }
+      val cursor =
+        frame.cursor.map(c => Coord(XCoord(math.min(c.x.value, width)), YCoord(math.min(c.y.value, height))))
+      AnsiRenderer.RenderFrame(width, height, cells, cursor)
+
   /**
    * Format a [[TermFlowError]] as the short, single-line text shown in the
    * runtime's error banner, without control characters. Public so apps that ship a custom
@@ -74,8 +95,8 @@ object SimpleANSIRenderer:
 
   /**
    * Return a copy of `frame` with the top row replaced by a red, bold
-   * banner that surfaces `err`. Wide-cell-safe: writes single-width cells
-   * across the row and truncates long messages with an ellipsis. If the
+   * banner that surfaces `err`. Truncates messages wider than the frame,
+   * measured in terminal columns, with an ellipsis. If the
    * frame has no rows or zero width the original frame is returned
    * unchanged.
    */
@@ -88,17 +109,13 @@ object SimpleANSIRenderer:
       val text = formatErrorBanner(err)
       // Reserve one leading space; truncate with an ellipsis when the
       // message is wider than the remaining banner width.
-      val budget = math.max(0, frame.width - 1)
+      val budget = frame.width - 1
       val body =
-        if text.length <= budget then text
-        else if budget <= 1 then text.take(budget)
-        else text.take(budget - 1) + "…"
-      val padded = (" " + body).padTo(frame.width, ' ').take(frame.width)
-      val style  = Style(fg = Color.White, bg = Color.Red, bold = true)
-      val newRow = Array.tabulate(frame.width) { col =>
-        val ch = if col < padded.length then padded.charAt(col) else ' '
-        AnsiRenderer.RenderCell(ch, style, 1)
-      }
+        if WCWidth.stringWidth(text) <= budget then text
+        else WCWidth.clipToCells(text, budget - 1) + "…"
+      val style    = Style(fg = Color.White, bg = Color.Red, bold = true)
+      val banner   = TextNode(XCoord(1), YCoord(1), List(Text(WCWidth.fitToCells(" " + body, frame.width), style)))
+      val newRow   = AnsiRenderer.buildFrame(RootNode(frame.width, 1, List(banner), None)).cells(0)
       val newCells = frame.cells.clone()
       newCells(0) = newRow
       frame.copy(cells = newCells)

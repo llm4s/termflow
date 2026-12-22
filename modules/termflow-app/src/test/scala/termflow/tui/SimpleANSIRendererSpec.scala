@@ -72,13 +72,13 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     val log = FrameworkLog(LoggingConfig(LogPath(Path.of("target", "termflow-renderer-spec.log"))))
     new RenderMetrics(cfg, log)
 
-  private def newBackend(): TerminalBackend =
+  private def newBackend(columns: Int = 30, rows: Int = 10): TerminalBackend =
     new TerminalBackend:
       val out                     = new StringWriter()
       override def reader: Reader = new StringReader("")
       override def writer         = out
-      override def width: Int     = 30
-      override def height: Int    = 10
+      override def width: Int     = columns
+      override def height: Int    = rows
       override def close(): Unit  = ()
 
   test("render writes ANSI for the first frame and records metrics when enabled"):
@@ -140,11 +140,18 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     assert(out.contains(ANSI.clearScreen))
     assert(out.contains(ANSI.homeCursor))
 
-  private def captureRendererOut(renderer: TuiRenderer, root: RootNode): String =
-    val backend = newBackend()
-    renderer.render(root, None, backend, metrics(enabled = false))
+  private def captureRendererOut(
+    renderer: TuiRenderer,
+    root: RootNode,
+    columns: Int = 30,
+    rows: Int = 10,
+    err: Option[TermFlowError] = None
+  ): String =
+    val backend = newBackend(columns, rows)
+    renderer.render(root, err, backend, metrics(enabled = false))
     backend.writer.asInstanceOf[StringWriter].toString
 
+  /** Like a real terminal, soft-wraps past the last column and keeps the cursor on screen. */
   final private class VirtualScreen(width: Int, height: Int):
     private val rows   = Array.fill(height, width)(' ')
     private var cursor = Coord(XCoord(1), YCoord(1))
@@ -167,7 +174,7 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
                 val parts = params.split(";", -1)
                 val row   = parts.headOption.filter(_.nonEmpty).map(_.toInt).getOrElse(1)
                 val col   = parts.lift(1).filter(_.nonEmpty).map(_.toInt).getOrElse(1)
-                cursor = Coord(XCoord(col), YCoord(row))
+                cursor = Coord(XCoord(math.min(col, width)), YCoord(math.min(row, height)))
               case 'K' if params == "2" =>
                 java.util.Arrays.fill(rows(cursor.y.value - 1), ' ')
                 cursor = Coord(XCoord(1), cursor.y)
@@ -178,10 +185,11 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
             i = j + 1
           else i += 1
         else
-          val x = cursor.x.value - 1
-          val y = cursor.y.value - 1
-          if y >= 0 && y < height && x >= 0 && x < width then rows(y)(x) = ansi.charAt(i)
-          cursor = Coord(cursor.x + 1, cursor.y)
+          val cells = WCWidth.charWidth(ansi.charAt(i))
+          if cursor.x.value + cells - 1 > width then
+            cursor = Coord(XCoord(1), YCoord(math.min(cursor.y.value + 1, height)))
+          rows(cursor.y.value - 1)(cursor.x.value - 1) = ansi.charAt(i)
+          cursor = Coord(cursor.x + cells, cursor.y)
           i += 1
 
   test("moving left inside a scrolled input keeps the trailing suffix visible"):
@@ -246,3 +254,71 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     val secondOut = captureRendererOut(renderer, second)
     assert(secondOut.contains(ANSI.clearScreen))
     assert(secondOut.contains(ANSI.homeCursor))
+
+  // ---- clipping to the terminal ----
+
+  private def rowsRoot(width: Int, height: Int, input: Option[InputNode], rows: String*): RootNode =
+    RootNode(
+      width,
+      height,
+      children = rows.toList.zipWithIndex.map { case (text, i) =>
+        TextNode(XCoord(1), YCoord(i + 1), List(Text(text, Style())))
+      },
+      input = input
+    )
+
+  test("a row wider than the terminal is clipped and leaves the next row intact"):
+    val renderer = SimpleANSIRenderer()
+    val screen   = new VirtualScreen(width = 10, height = 3)
+    screen.applyAnsi(captureRendererOut(renderer, rowsRoot(10, 3, None, "0123456789-----", "second"), 10, 3))
+    screen.applyAnsi(captureRendererOut(renderer, rowsRoot(10, 3, None, "abcdefghijKLMNO", "second"), 10, 3))
+    assert(screen.rowText(1) == "abcdefghij")
+    assert(screen.rowText(2) == "second    ")
+
+  test("rows below the last terminal line are not drawn"):
+    val renderer = SimpleANSIRenderer()
+    val screen   = new VirtualScreen(width = 10, height = 2)
+    screen.applyAnsi(captureRendererOut(renderer, rowsRoot(10, 4, None, "one", "two", "three", "four"), 10, 2))
+    assert(screen.rowText(1) == "one       ")
+    assert(screen.rowText(2) == "two       ")
+
+  test("a wide glyph cut by the right edge becomes a blank"):
+    val screen = new VirtualScreen(width = 5, height = 2)
+    screen.applyAnsi(captureRendererOut(SimpleANSIRenderer(), rowsRoot(5, 2, None, "abcd界"), 5, 2))
+    assert(screen.rowText(1) == "abcd ")
+    assert(screen.rowText(2) == "     ")
+
+  test("a wide glyph overflowing a root as wide as the terminal becomes a blank"):
+    val overlay = Overlay(
+      width = 5,
+      height = 1,
+      position = OverlayPosition.At(XCoord(1), YCoord(1)),
+      children = List(TextNode(XCoord(1), YCoord(1), List(Text("abcd界", Style()))))
+    )
+    val root   = rowsRoot(5, 2, None).copy(overlays = List(overlay))
+    val screen = new VirtualScreen(width = 5, height = 2)
+    screen.applyAnsi(captureRendererOut(SimpleANSIRenderer(), root, 5, 2))
+    assert(screen.rowText(1) == "abcd ")
+    assert(screen.rowText(2) == "     ")
+
+  test("the cursor stays inside the terminal"):
+    val input: InputNode = InputNode(XCoord(15), YCoord(4), "ab", Style(), cursor = 2)
+    val out              = captureRendererOut(SimpleANSIRenderer(), rowsRoot(20, 5, Some(input)), 10, 3)
+    assert(out.endsWith(AnsiRenderer.moveTo(XCoord(10), YCoord(3))))
+
+  test("the error banner is truncated to the terminal width, counting wide characters as two"):
+    val screen = new VirtualScreen(width = 10, height = 2)
+    val err    = Some(TermFlowError.CommandError("x" * 30))
+    screen.applyAnsi(captureRendererOut(SimpleANSIRenderer(), rowsRoot(30, 2, None, "", "next"), 10, 2, err))
+    assert(screen.rowText(1) == " Unrecogn…")
+    assert(screen.rowText(2) == "next      ")
+
+    val wide =
+      SimpleANSIRenderer.overlayErrorBanner(buildFrame(), TermFlowError.Unexpected("界" * 10, None)).cells(0)
+    assert(wide.map(_.width).sum <= 20)
+    assert(wide.filter(_.width != 0).map(_.renderedGlyph).mkString == " Error: 界界界界界… ")
+
+  test("a terminal that reports no size is not clipped"):
+    val out = captureRendererOut(SimpleANSIRenderer(), rowsRoot(5, 1, None, "abcdefgh", "second"), 0, -1)
+    assert(out.contains("abcdefgh"))
+    assert(out.contains("second"))

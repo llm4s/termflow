@@ -12,7 +12,7 @@ import termflow.tui.*
  * colour and boldness, the check state via the marker glyph. The shape
  * never changes on focus, so siblings don't have to reflow.
  *
- * Natural width is `markerWidth + 1 + label.length`. Height is always 1.
+ * Natural width is `markerWidth + 1` plus the label's display width. Height is always 1.
  *
  * Apps drive the toggle from their own keymap (typically Space or Enter
  * on the focused checkbox); this helper only renders the visual.
@@ -72,4 +72,4 @@ object CheckBox:
 
   /** Natural cell width of a checkbox rendering `label`. */
   def width(label: String, unicode: Boolean = true): Int =
-    glyph(checked = true, unicode).length + 1 + label.length
+    glyph(checked = true, unicode).length + 1 + WCWidth.stringWidth(label)

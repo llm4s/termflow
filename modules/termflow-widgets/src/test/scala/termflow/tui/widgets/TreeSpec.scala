@@ -191,3 +191,8 @@ class TreeSpec extends AnyFunSuite:
     val rLabel = Tree.hitTest(rows, at = Coord(1.x, 1.y), indentWidth = 2, col = 8, row = 2, labelLength = 30)
     assert(rLabel.contains(Tree.HitResult.Label(1)), s"got $rLabel")
   }
+
+  test("rowWidth counts display cells for wide labels") {
+    assert(Tree.rowWidth("中文", depth = 1) == 2 + 4 + 4)
+    assert(Tree.rowWidth("🎉", depth = 0) == 4 + 2)
+  }

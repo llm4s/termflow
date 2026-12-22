@@ -445,6 +445,63 @@ class DialogsSpec extends AnyFunSuite:
     assert(twoGb.endsWith("GB"))
   }
 
+  // ---- wide text ----------------------------------------------------------
+
+  /** Visible text must end left of the right border column. */
+  private def assertInsideBox(o: Overlay): Unit =
+    o.children.foreach {
+      case TextNode(x, _, runs) =>
+        val text = runs.map(_.txt).mkString.stripTrailing
+        val end  = x.value + WCWidth.stringWidth(text) - 1
+        assert(end < o.width, s"[$text] ends at column $end of a ${o.width}-column dialog")
+      case _ => ()
+    }
+
+  test("dialogs size themselves to wide text in display cells") {
+    val wide    = "中" * 30
+    val choices = List(Dialogs.Choice(wide, focused = true), Dialogs.Choice("🎉", focused = false))
+    val dialogs = List(
+      Dialogs.message("T", List(wide), Nil)                                              -> 64,
+      Dialogs.message(wide, Nil, Nil)                                                    -> 64,
+      Dialogs.message("T", Nil, choices)                                                 -> 76,
+      Dialogs.textInput(wide, "P", "")                                                   -> 64,
+      Dialogs.textInput("T", wide, "")                                                   -> 64,
+      Dialogs.textInput("T", "P", wide)                                                  -> 68,
+      Dialogs.listSelect(wide, List("a"), 0)                                             -> 64,
+      Dialogs.listSelect("T", List(wide), 0)                                             -> 66,
+      Dialogs.actionList(wide, Nil)                                                      -> 64,
+      Dialogs.actionList("T", choices)                                                   -> 66,
+      Dialogs.waiting(wide, "B", 0L)                                                     -> 64,
+      Dialogs.waiting("T", wide, 0L)                                                     -> 68,
+      Dialogs.fileDialog(wide, Paths.get("/"), Nil, 0)                                   -> 64,
+      Dialogs.fileDialog("T", Paths.get("/"), List(Dialogs.FileEntry.File(wide, 1L)), 0) -> 74
+    )
+    dialogs.zipWithIndex.foreach { case ((o, width), i) =>
+      assert(o.width == width, s"dialog $i")
+      assertInsideBox(o)
+    }
+  }
+
+  test("Dialogs.textInput keeps cursor and prefix as UTF-16 offsets") {
+    val in = Dialogs.textInput("T", "P", "中🎉", prefix = "名 ").input.get
+    assert(in.cursor == 5)
+    assert(in.prefixLength == 2)
+  }
+
+  test("Dialogs.fileDialog truncates wide paths and names on glyph boundaries") {
+    // Path is 81 cells: the dialog is 89 wide, leaving 79 cells for "…" plus 39 glyphs.
+    val name = "中" * 40
+    val path = Dialogs.fileDialog("T", Paths.get("/" + name), Nil, 0)
+    assert(path.width == 89)
+    assert(stringForm(path).contains("Path: …" + "中" * 39 + "["))
+    // Name is 81 cells: "1023 KB" leaves 78, so 38 glyphs, "…", a spare cell and the gap before the size.
+    val row = Dialogs.fileDialog("T", Paths.get("/"), List(Dialogs.FileEntry.File(name + "a", 1023L * 1024)), 0)
+    assert(row.width == 95)
+    assert(stringForm(row).contains("▸   " + "中" * 38 + "…  1023 KB"))
+    assertInsideBox(path)
+    assertInsideBox(row)
+  }
+
   private def deleteRecursively(p: Path): Unit =
     if Files.isDirectory(p) then
       val s = Files.newDirectoryStream(p)

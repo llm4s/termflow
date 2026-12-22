@@ -49,4 +49,4 @@ object Spinner:
 
   /** Width of the current frame in a spinner set. Frames may be multi-cell (e.g. [[Dots]]). */
   def width(frames: Vector[String]): Int =
-    if frames.isEmpty then 0 else frames.map(_.length).max
+    if frames.isEmpty then 0 else frames.map(WCWidth.stringWidth).max

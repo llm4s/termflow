@@ -52,3 +52,16 @@ class StatusBarSpec extends AnyFunSuite:
     val frame = AnsiRenderer.buildFrame(RootNode(5, 1, List(v), None))
     val row   = (0 until 5).map(c => frame.cells(0)(c).ch).mkString
     assert(row == "a   b")
+
+  test("wide sections are placed by display cells"):
+    val row = StatusBar.renderString(left = "中文", center = "🎉", right = "終了", width = 20)
+    assert(row == "中文     🎉     終了")
+    assert(WCWidth.stringWidth(row) == 20)
+
+  test("a wide left section is clipped on a glyph boundary and still drops the right one"):
+    assert(StatusBar.renderString("中文字", "", "R", width = 5) == "中文 ")
+    assert(StatusBar.renderString("🎉🎉🎉", "", "", width = 3) == "🎉 ")
+
+  test("wide right and center sections are dropped when their cells don't fit"):
+    assert(StatusBar.renderString("LEFT", "", "終了", width = 7) == "LEFT   ")
+    assert(StatusBar.renderString("LEFT", "中文", "R", width = 8) == "LEFT   R")

@@ -63,12 +63,13 @@ object Separator:
       val ruleStyle   = Style(fg = theme.foreground)
       val titleStyle  = Style(fg = theme.primary, bold = true)
       val titleText   = if title.isEmpty then "" else s" $title "
+      val titleWidth  = WCWidth.stringWidth(titleText)
       // Need at least one cell of leader and one of trailer around the title.
-      if titleText.isEmpty || titleText.length + 2 > width then
+      if titleText.isEmpty || titleWidth + 2 > width then
         List(TextNode(at.x, at.y, List(Text(rule * width, ruleStyle))))
       else
-        val leader  = (width - titleText.length) / 2
-        val trailer = width - titleText.length - leader
+        val leader  = (width - titleWidth) / 2
+        val trailer = width - titleWidth - leader
         List(
           TextNode(
             at.x,

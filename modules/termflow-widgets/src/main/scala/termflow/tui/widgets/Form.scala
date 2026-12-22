@@ -87,7 +87,7 @@ object Form:
       val labelStyle = Style(fg = if focused then theme.primary else theme.foreground, bold = focused)
       // Label column. Skipped when labelWidth = 0 or label is empty.
       if labelWidth > 0 && r.label.nonEmpty then
-        val padded = r.label.padTo(labelWidth, ' ').take(labelWidth)
+        val padded = WCWidth.fitToCells(r.label, labelWidth)
         builder += TextNode(at.x, row.y, List(Text(padded, labelStyle)))
       // Widget rendered at (at.x + labelWidth, row).
       val widgetCol = if labelWidth > 0 then at.x + labelWidth else at.x

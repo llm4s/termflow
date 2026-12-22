@@ -77,3 +77,17 @@ class TabsSpec extends AnyFunSuite:
         assert(y.value == 4)
       case _ => fail("expected TextNode")
   }
+
+  test("width and hitTest match the rendered cells of wide labels") {
+    val labels = Seq("中文", "🎉", "ab")
+    // Cells: [中文: 0..7] [sep: 8..9] [🎉: 10..15] [sep: 16..17] [ab: 18..23]
+    val rendered = textOf(Tabs(labels, activeIndex = 0, separator = "・"))
+    assert(rendered == "[ 中文 ]・  🎉  ・  ab  ")
+    assert(Tabs.width(labels, separator = "・") == WCWidth.stringWidth(rendered))
+    val hits = (0 to 24).map(c => Tabs.hitTest(labels, "・", c))
+    val expected =
+      Seq.fill(8)(Some(0)) ++ Seq.fill(2)(None) ++ Seq.fill(6)(Some(1)) ++ Seq.fill(2)(None) ++ Seq.fill(6)(
+        Some(2)
+      ) :+ None
+    assert(hits == expected)
+  }

@@ -83,7 +83,7 @@ object RadioGroup:
     if options.isEmpty then 0
     else
       val markerLen = glyph(selected = true, unicode).length
-      markerLen + 1 + options.map(_.length).max
+      markerLen + 1 + options.map(WCWidth.stringWidth).max
 
   /** Cell height — one row per option. */
   def height(options: Seq[String]): Int = options.size

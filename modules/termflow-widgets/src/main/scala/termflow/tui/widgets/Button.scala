@@ -11,7 +11,7 @@ import termflow.tui.TuiPrelude.*
  * the label. The shape of the widget doesn't change on focus, so siblings
  * don't have to reflow when focus moves.
  *
- * Natural width is `label.length + 4`. Height is always `1`.
+ * Natural width is the label's display width + 4. Height is always `1`.
  *
  * {{{
  * given Theme = Theme.dark
@@ -47,4 +47,4 @@ object Button:
     )
 
   /** Natural width of a button rendering `label`. */
-  def width(label: String): Int = label.length + 4
+  def width(label: String): Int = WCWidth.stringWidth(label) + 4

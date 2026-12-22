@@ -48,3 +48,9 @@ class SeparatorSpec extends AnyFunSuite:
   test("vertical with non-positive height yields no nodes"):
     assert(Separator.vertical(height = 0).isEmpty)
     assert(Separator.vertical(height = -2).isEmpty)
+
+  test("horizontal measures a wide title in display cells"):
+    val s = textOf(Separator.horizontal(width = 12, title = "中文").head)
+    assert(s == "─── 中文 ───")
+    // " 中文 " = 6 cells, so 7 leaves no room for both leader and trailer.
+    assert(textOf(Separator.horizontal(width = 7, title = "中文").head) == "─" * 7)

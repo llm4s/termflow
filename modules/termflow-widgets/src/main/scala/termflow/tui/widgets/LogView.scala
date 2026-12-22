@@ -80,25 +80,37 @@ object LogView:
       else acc :+ truncateLine(line, w)
     }
 
-  /** Wrap a single line into chunks of at most `width` columns. */
+  /**
+   * Wrap a single line into chunks of at most `width` cells, never splitting
+   * a surrogate pair or a combining mark from its base. A wide glyph that
+   * cannot fit a one-cell row is shown as a space.
+   */
   def wrapLine(line: String, width: Int): Vector[String] =
-    val w = math.max(1, width)
-    if line.isEmpty then Vector("")
-    else
-      val builder = Vector.newBuilder[String]
-      var i       = 0
-      while i < line.length do
-        val end = math.min(line.length, i + w)
-        builder += line.substring(i, end)
-        i = end
-      builder.result()
+    val w       = math.max(1, width)
+    val builder = Vector.newBuilder[String]
+    def emit(chunk: String): Unit =
+      builder += (if WCWidth.stringWidth(chunk) > w then " " else chunk)
+    var start = 0
+    var i     = 0
+    var cells = 0
+    while i < line.length do
+      val cp      = line.codePointAt(i)
+      val cpWidth = math.max(0, WCWidth.codePointWidth(cp))
+      if i > start && cpWidth > 0 && cells + cpWidth > w then
+        emit(line.substring(start, i))
+        start = i
+        cells = 0
+      cells += cpWidth
+      i += Character.charCount(cp)
+    emit(line.substring(start))
+    builder.result()
 
   /** Truncate a single line to `width`, appending `…` if it doesn't fit. */
   def truncateLine(line: String, width: Int): String =
     val w = math.max(1, width)
-    if line.length <= w then line
+    if WCWidth.stringWidth(line) <= w then line
     else if w == 1 then ellipsis
-    else line.substring(0, w - 1) + ellipsis
+    else WCWidth.clipToCells(line, w - 1) + ellipsis
 
   /**
    * Slice `displayLines` into the visible window: `height` lines anchored

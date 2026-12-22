@@ -82,3 +82,9 @@ class RadioGroupSpec extends AnyFunSuite:
     val nodes = RadioGroup(Seq.empty[String], selectedIndex = 0)
     assert(nodes.isEmpty)
   }
+
+  test("RadioGroup.width uses the widest label in display cells") {
+    val options = Seq("abc", "中文")
+    assert(RadioGroup.width(options) == 6)
+    assert(RadioGroup.width(options) == textsOf(RadioGroup(options, selectedIndex = 0)).map(WCWidth.stringWidth).max)
+  }

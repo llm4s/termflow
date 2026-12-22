@@ -170,3 +170,25 @@ class LogViewSpec extends AnyFunSuite:
     val click = MouseEvent.Press(MouseButton.Left, col = 5, row = 6, mods = NoMods)
     assert(LogView.scrollDelta(click, Viewport).isEmpty)
   }
+
+  // ---- wide text ----------------------------------------------------------
+
+  test("wrapLine wraps wide text by display cells") {
+    assert(LogView.wrapLine("中文字", width = 4) == Vector("中文", "字"))
+    assert(LogView.wrapLine("a中文b", width = 4) == Vector("a中", "文b"))
+    assert(LogView.wrapLine("🎉🎉🎉", width = 5) == Vector("🎉🎉", "🎉"))
+  }
+
+  test("wrapLine keeps combining marks with their base") {
+    assert(LogView.wrapLine("abe\u0301f", width = 3) == Vector("abe\u0301", "f"))
+  }
+
+  test("wrapLine shows a space for a glyph wider than the row") {
+    assert(LogView.wrapLine("a中\u0301b🎉", width = 1) == Vector("a", " ", "b", " "))
+  }
+
+  test("truncateLine measures wide text by display cells") {
+    assert(LogView.truncateLine("中文", width = 4) == "中文")
+    assert(LogView.truncateLine("中文字", width = 5) == "中文…")
+    assert(LogView.truncateLine("🎉🎉🎉", width = 4) == "🎉…")
+  }

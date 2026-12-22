@@ -74,12 +74,12 @@ object Tabs:
 
   /**
    * Cell width of a tab bar rendering `labels` with `separator` between
-   * them. Each tab takes `label.length + 4` cells (the constant `[ ` /
+   * them. Each tab takes its label's display width + 4 cells (the constant `[ ` /
    * `  ` padding); separators sit between tabs.
    */
   def width(labels: Seq[String], separator: String = " "): Int =
     if labels.isEmpty then 0
-    else labels.map(_.length + Padding).sum + (labels.size - 1) * separator.length
+    else labels.map(WCWidth.stringWidth(_) + Padding).sum + (labels.size - 1) * WCWidth.stringWidth(separator)
 
   /**
    * Map an absolute click column to the tab index it landed on. Returns
@@ -97,8 +97,8 @@ object Tabs:
       var i      = 0
       var cursor = 0
       while i < labels.size do
-        val cellEnd = cursor + labels(i).length + Padding
+        val cellEnd = cursor + WCWidth.stringWidth(labels(i)) + Padding
         if colOffset >= cursor && colOffset < cellEnd then return Some(i)
-        cursor = cellEnd + separator.length
+        cursor = cellEnd + WCWidth.stringWidth(separator)
         i += 1
       None

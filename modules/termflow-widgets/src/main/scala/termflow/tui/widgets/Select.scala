@@ -169,7 +169,7 @@ object Select:
       else Style(fg = theme.foreground)
 
     val headerContent = indicator + label
-    val headerTxt     = headerContent.take(width).padTo(width, ' ')
+    val headerTxt     = WCWidth.fitToCells(headerContent, width)
     val headerRow     = TextNode(at.x, at.y, List(Text(headerTxt, headerStyle)))
 
     if !state.open then BoxNode(at.x, at.y, width, 1, children = List(headerRow), style = Style())

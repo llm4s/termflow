@@ -216,4 +216,4 @@ object Tree:
 
   /** Cell width of a tree row at `depth` carrying the given label. */
   def rowWidth(label: String, depth: Int, indentWidth: Int = 2, unicode: Boolean = true): Int =
-    depth * indentWidth + leafFor(unicode).length + label.length
+    depth * indentWidth + leafFor(unicode).length + WCWidth.stringWidth(label)

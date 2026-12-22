@@ -117,3 +117,10 @@ class AutocompleteSpec extends AnyFunSuite:
     assert(rowStyle(focused, 1).bg != Color.Default, "focused row should have a bg")
     assert(rowStyle(blurred, 1).bg == Color.Default, "unfocused row should drop the bg bar")
   }
+
+  test("view clips wide options to the width in display cells") {
+    val rows = Autocomplete.view(Autocomplete.State.of(Vector("中文字", "🎉🎉")), width = 5).tail.collect {
+      case t: VNode.TextNode => t.txt.map(_.txt).mkString
+    }
+    assert(rows == List("▸ 中", "  🎉"))
+  }

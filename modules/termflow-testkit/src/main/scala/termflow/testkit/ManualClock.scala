@@ -15,8 +15,8 @@ import scala.concurrent.duration.FiniteDuration
  *
  * `Sub.Every` subscriptions registered against a `TestRuntimeCtx` (whose
  * [[termflow.tui.RuntimeCtx.clock]] is a `ManualClock`) schedule their ticks
- * here. [[TuiTestDriver.advanceTime]] then advances this clock to fire those
- * ticks, so an app driven by a timer can be observed frame-by-frame.
+ * here. [[TuiTestDriver.advanceTime]] then advances this clock one tick at a
+ * time and applies each tick to the app before the next one fires.
  *
  * Tick semantics: a task scheduled with period `p` first fires `p`
  * milliseconds after it was scheduled, then every `p` thereafter — so
@@ -32,7 +32,6 @@ final class ManualClock(startMillis: Long = 0L, override val zone: ZoneId = Zone
 
   final private class Task(val periodMillis: Long, val run: () => Unit):
     var nextFireAt: Long = 0L
-    var active: Boolean  = true
 
   private val lock      = new Object
   private var nowMillis = startMillis
@@ -53,7 +52,6 @@ final class ManualClock(startMillis: Long = 0L, override val zone: ZoneId = Zone
     new Clock.Cancelable:
       override def cancel(): Unit =
         lock.synchronized {
-          t.active = false
           val _ = tasks.subtractOne(t)
         }
 
@@ -63,29 +61,32 @@ final class ManualClock(startMillis: Long = 0L, override val zone: ZoneId = Zone
   /**
    * Advance virtual time by `deltaMillis`, firing every scheduled task once
    * for each whole period that elapses, in chronological order across all
-   * tasks. Each task's thunk runs while [[instant]] reports that task's own
-   * fire time; after the advance completes the clock reads `start + delta`.
+   * tasks. Tasks due at the same time fire in the order they were scheduled.
+   * Each task's thunk runs while [[instant]] reports that task's own fire
+   * time; after the advance completes the clock reads `start + delta`.
+   *
+   * A task may cancel or schedule tasks, which affects the rest of the
+   * advance. This only runs the tasks: `Sub.Every` ticks are published but no
+   * `update` runs. Use [[TuiTestDriver.advanceTime]] to drive an app.
    */
   def advance(deltaMillis: Long): Unit =
     require(deltaMillis >= 0, s"deltaMillis must be >= 0, was $deltaMillis")
-    val target = lock.synchronized(nowMillis + deltaMillis)
-    var more   = true
-    while more do
-      // Pick the earliest task due at or before `target`. Tasks may publish to
-      // the bus when fired, but never schedule new tasks mid-advance (the
-      // driver applies model updates only after advance returns), so a fresh
-      // scan each iteration is safe and simple.
-      val due = lock.synchronized {
-        tasks.iterator.filter(t => t.active && t.nextFireAt <= target).minByOption(_.nextFireAt)
-      }
-      due match
-        case None => more = false
+    val target = currentMillis + deltaMillis
+    while fireNext(target) do ()
+
+  /**
+   * Move to the next firing due at or before `targetMillis`, run it and return
+   * `true`. With nothing due, move to `targetMillis` and return `false`.
+   */
+  private[testkit] def fireNext(targetMillis: Long): Boolean =
+    val due = lock.synchronized {
+      val next = tasks.iterator.filter(_.nextFireAt <= targetMillis).minByOption(_.nextFireAt)
+      next match
         case Some(t) =>
-          lock.synchronized {
-            nowMillis = t.nextFireAt
-            t.nextFireAt += t.periodMillis
-          }
-          t.run()
-    lock.synchronized {
-      if nowMillis < target then nowMillis = target
+          nowMillis = t.nextFireAt
+          t.nextFireAt += t.periodMillis
+        case None => nowMillis = math.max(nowMillis, targetMillis)
+      next
     }
+    due.foreach(_.run())
+    due.nonEmpty

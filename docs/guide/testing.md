@@ -76,12 +76,20 @@ assert(driver.model.clock.value == "00:00:04")
 ```
 
 `advanceTime` starts the registered timer subs against the `ManualClock` (no
-threads spawn), fires every tick that falls due, and applies the resulting
-messages through `app.update` — just as the runtime would when its scheduler
-ticks. Input and resize subs stay dormant.
+threads spawn) and works through the due ticks one at a time, in chronological
+order. Each tick's message, and the commands that follow from it, go through
+`app.update` before the next tick fires. So:
 
-Tick semantics: a timer with period `p` first fires `p` ms after the advance
-that starts it, then every `p` thereafter, so `advanceTime(N * p)` produces
+- `ctx.clock.instant()` in `update` is that tick's own time.
+- A handler that cancels or replaces its timer affects the rest of the advance.
+- A timer started during the advance can fire in the time that remains.
+- If the app exits, nothing more fires and the clock stays at that time.
+
+Input and resize subs stay dormant. Timers of an app wrapped with
+`Devtools.wrap` are driven in the same way.
+
+Tick semantics: a timer with period `p` first fires `p` ms after it was
+registered, then every `p` thereafter, so `advanceTime(N * p)` produces
 exactly `N` ticks. Unlike the real scheduler there is no immediate fire at
 scheduling time — this gives an exact advance→tick correspondence.
 
@@ -101,6 +109,9 @@ val clock = new ManualClock(startMillis = 0L)        // zone defaults to UTC
 clock.schedulePeriodic(100L, () => tick())
 clock.advance(300.millis)                            // tick() fires 3 times
 ```
+
+`ManualClock.advance` only runs the scheduled callbacks. To drive an app, use
+`advanceTime`, which also runs `update` between them.
 
 ## Asserting on the frame
 

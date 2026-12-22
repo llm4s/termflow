@@ -27,11 +27,11 @@ import scala.util.Success
  * (`Future.successful` or equivalent) — the driver does NOT block. A
  * non-completed future raises an `IllegalStateException` with guidance.
  *
- * Subscriptions are intentionally never started; `Sub.Every`, `Sub.InputKey`,
- * and `Sub.TerminalResize` timers and reader threads stay dormant so tests
- * are fully deterministic. Tests that want to simulate keyboard input should
- * construct the wrapping `Msg` directly (e.g. `SyncCounter.Msg.ConsoleInputKey`)
- * and call `send`.
+ * `Sub.InputKey` and `Sub.TerminalResize` subscriptions are intentionally never
+ * started, and `Sub.Every` timers only tick in virtual time, when a test calls
+ * [[advanceTime]], so tests are fully deterministic. Tests that want to
+ * simulate keyboard input should construct the wrapping `Msg` directly (e.g.
+ * `SyncCounter.Msg.ConsoleInputKey`) and call `send`.
  */
 final class TuiTestDriver[Model, Msg](
   app: TuiApp[Model, Msg],
@@ -112,27 +112,38 @@ final class TuiTestDriver[Model, Msg](
   def advanceTime(duration: FiniteDuration): Unit = advanceTime(duration.toMillis)
 
   /**
-   * Advance the test [[ManualClock]] by `durationMillis`, firing every
-   * `Sub.Every` tick that falls due, then drain and apply the resulting
-   * messages through `app.update` — exactly as the real runtime would when
-   * its scheduler ticks, but deterministically and without any real-time wait.
+   * Advance the test [[ManualClock]] by `durationMillis`, one `Sub.Every` tick
+   * at a time: each tick's message and the commands that follow from it are
+   * applied through `app.update` before the next tick fires. So `update` reads
+   * the tick's own time from `ctx.clock`, and a handler that cancels, replaces
+   * or starts a timer affects the rest of the advance. Ticks fire in
+   * chronological order; those due at the same time fire in the order their
+   * timers were started.
    *
-   * Registered timer subs are started lazily here (against the manual clock,
-   * so no threads spawn); input and resize subs stay dormant, matching the
-   * driver's usual determinism guarantees. A timer registered with period `p`
-   * first ticks `p` ms after the advance that starts it, so
-   * `advanceTime(N * p)` yields `N` ticks.
+   * Commands already published to the context are applied first. Afterwards the
+   * clock reads exactly `start + durationMillis`, unless the app exits: then
+   * nothing more fires and the clock stays at the time of the exit.
+   *
+   * Timers run against the manual clock, so no threads spawn; input and resize
+   * subs stay dormant. A timer with period `p` first ticks `p` ms after it was
+   * registered, so `advanceTime(N * p)` yields `N` ticks.
    */
   def advanceTime(durationMillis: Long): Unit =
     if !_initialized then throw new IllegalStateException("TuiTestDriver.advanceTime() called before init()")
     if _exited then throw new IllegalStateException("TuiTestDriver.advanceTime() called after Cmd.Exit")
+    require(durationMillis >= 0, s"durationMillis must be >= 0, was $durationMillis")
+    val target = ctx.manualClock.currentMillis + durationMillis
+    settle()
+    while !_exited && ctx.manualClock.fireNext(target) do settle()
+
+  /** Apply everything published so far, then start any timer registered meanwhile. */
+  private def settle(): Unit =
+    enqueueCtxQueue()
+    processPending()
     ctx.registeredSubs.foreach {
       case t: Sub.TimerSub[?] => t.start()
       case _                  => ()
     }
-    ctx.manualClock.advance(durationMillis)
-    enqueueCtxQueue()
-    processPending()
 
   private def dispatch(msg: Msg): Unit =
     val next = app.update(_model, msg, ctx)

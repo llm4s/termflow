@@ -125,6 +125,56 @@ class LogViewSpec extends AnyFunSuite:
       case _ => fail()
   }
 
+  // ---- only the needed lines are wrapped ----------------------------------
+
+  private def rowTexts(nodes: List[VNode]): Vector[String] =
+    nodes.map { case TextNode(_, _, runs) => runs.map(_.txt).mkString; case _ => fail() }.toVector
+
+  private val pieces = Vector("a", "bc ", "中", "🎉", "e\u0301", "\u0301", "\u200d", "\u0007", "\ud83c", "long word ")
+
+  private val buffers: Vector[Seq[String]] =
+    val random               = new scala.util.Random(241)
+    def line(maxPieces: Int) = Vector.fill(random.nextInt(maxPieces + 1))(pieces(random.nextInt(pieces.size))).mkString
+    def buffer(n: Int, long: Int) = Vector.fill(n)(line(long))
+    Vector(Nil, List(""), List("", "", ""), List("x" * 500), List("中" * 200, "")) ++
+      Vector.tabulate(20)(i => if i % 2 == 0 then buffer(i, 12) else buffer(i, 3).toList) :+ buffer(200, 8)
+
+  test("apply renders the same rows as the viewport of the expanded buffer") {
+    for
+      lines <- buffers
+      width <- List(-1, 1, 2, 3, 7, 40)
+      wrap  <- List(true, false)
+      all = LogView.expand(lines, width, wrap)
+      height <- List(-1, 0, 1, 2, 5, 30, 300)
+      max = math.max(0, all.size - height)
+      offset <- List(Int.MinValue, -1, 0, 1, 2, max / 2, max - 1, max, max + 1, Int.MaxValue)
+    do
+      val rows = rowTexts(LogView(lines, width, height, offset, wrap = wrap))
+      assert(rows == LogView.viewport(all, height, offset), s"$lines w=$width h=$height offset=$offset wrap=$wrap")
+  }
+
+  test("displayLineCount is the size of the expanded buffer") {
+    for
+      lines <- buffers
+      width <- List(-1, 1, 2, 3, 7, 40)
+      wrap  <- List(true, false)
+    do
+      val expected = LogView.expand(lines, width, wrap).size
+      assert(LogView.displayLineCount(lines, width, wrap) == expected, s"$lines w=$width wrap=$wrap")
+  }
+
+  test("apply reads only the lines it needs") {
+    def readable(from: Int, until: Int) = new IndexedSeq[String]:
+      def length: Int = 1000
+      def apply(i: Int): String =
+        if i >= from && i < until then "abcd" else fail(s"line $i was read")
+
+    // Three rows of a two-row line: the last two lines.
+    assert(rowTexts(LogView(readable(998, 1000), 2, 3)) == Vector("cd", "ab", "cd"))
+    assert(rowTexts(LogView(readable(997, 1000), 2, 3, wrap = false)) == Vector.fill(3)("a…"))
+    assert(rowTexts(LogView(readable(497, 500), 2, 3, scrollOffset = 500, wrap = false)) == Vector.fill(3)("a…"))
+  }
+
   // ---- Viewport / scrollDelta --------------------------------------------
 
   private val Viewport = LogView.Viewport(at = Coord(XCoord(2), YCoord(4)), width = 10, height = 5)

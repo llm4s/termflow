@@ -308,10 +308,10 @@ object MultiLineInput:
 
   /**
    * Build the cursor row's TextNode with a reverse-video cell at the
-   * cursor's UTF-16 position. Mirrors [[widgets.TextField]]'s caret
-   * approach so embedded use stays straightforward.
+   * cursor's UTF-16 position, scrolled horizontally to exactly
+   * `viewportWidth` cells (at least 1). Shared with [[widgets.TextField]].
    */
-  private def renderCursorRow(
+  private[widgets] def renderCursorRow(
     text: String,
     cursorCol: Int,
     viewportWidth: Int,
@@ -319,8 +319,10 @@ object MultiLineInput:
     base: Style,
     cursorStyle: Style
   ): VNode =
-    val width = math.max(1, viewportWidth)
-    val cur   = math.max(0, math.min(text.length, cursorCol))
+    val width   = math.max(1, viewportWidth)
+    val clamped = math.max(0, math.min(text.length, cursorCol))
+    // Step back to the start of the grapheme, so a cursor inside one never splits it.
+    val cur = if clamped < text.length then Grapheme.previousBoundary(text, clamped + 1) else clamped
 
     // The cursor row, unlike the other rows, used to emit the entire line
     // verbatim — so a line longer than the viewport overflowed `width`
@@ -332,16 +334,21 @@ object MultiLineInput:
     // Pin the cursor to the right edge once the text to its left overflows,
     // reserving enough columns for the (possibly wide) cursor glyph.
     val startCell = math.max(0, cursorCell - math.max(0, width - cursorCharWidth))
-    val startIdx  = WCWidth.charIndexAtCell(text, startCell)
+    // Combining marks of a glyph that was scrolled off go with it.
+    val startIdx =
+      if startCell == 0 then 0 else skipZeroWidth(text, WCWidth.charIndexAtCell(text, startCell))
 
-    val before = WCWidth.clipToCells(text.substring(startIdx, cur), width)
+    val before = WCWidth.clipToCells(text.substring(math.min(startIdx, cur), cur), width)
     val rest   = text.substring(cur)
     val (cursorChar, afterRaw) =
       if rest.isEmpty then (" ", "")
       else
-        val n = java.lang.Character.charCount(rest.codePointAt(0))
-        // The renderer drops control characters, which would hide the cursor.
-        val glyph = if Character.isISOControl(rest.charAt(0)) then " " else rest.substring(0, n)
+        val cp = rest.codePointAt(0)
+        val n  = skipZeroWidth(rest, java.lang.Character.charCount(cp))
+        val w  = WCWidth.codePointWidth(cp)
+        // A control or zero-width character would hide the cursor, and a glyph
+        // wider than the row would overflow it.
+        val glyph = if w < 1 || w > width then " " else rest.substring(0, n)
         (glyph, rest.substring(n))
 
     val usedCells = WCWidth.stringWidth(before) + WCWidth.stringWidth(cursorChar)
@@ -359,3 +366,9 @@ object MultiLineInput:
         Text(padded, base)
       )
     )
+
+  /** First index at or after `from` that does not hold a zero-width code point. */
+  private def skipZeroWidth(s: String, from: Int): Int =
+    var i = from
+    while i < s.length && WCWidth.codePointWidth(s.codePointAt(i)) == 0 do i += Character.charCount(s.codePointAt(i))
+    i

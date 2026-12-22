@@ -267,13 +267,73 @@ class TextFieldSpec extends AnyFunSuite:
     assert(cs.mkString == "      ")
     assert(styles(0).bg == Theme.dark.primary) // cursor inverse-video on first cell
 
-  test("focused render clamps the cursor to the rightmost cell when buffer overflows"):
+  /** Focused row split at the cursor: `(before, cursor cell, after)`. */
+  private def focusedRow(buffer: String, cursor: Int, lineWidth: Int): (String, String, String) =
+    TextField.view(TextField.State(buffer, cursor), lineWidth = lineWidth, focused = true) match
+      case TextNode(_, _, List(before, cell, after)) =>
+        assert(cell.style == Style(fg = Theme.dark.background, bg = Theme.dark.primary))
+        (before.txt, cell.txt, after.txt)
+      case other => fail(s"expected three segments, got $other")
+
+  test("focused render scrolls to keep the cursor and the text before it visible"):
     val s            = TextField.State.of("abcdefgh") // cursor at 8
     val v            = TextField.view(s, lineWidth = 4, focused = true)
     val (cs, styles) = render(v, 4)
-    // Truncated to "abcd"; cursor visually pinned at the last cell.
-    assert(cs.mkString == "abcd")
+    assert(cs.mkString == "fgh ")
     assert(styles(3).bg == Theme.dark.primary)
+
+  test("focused render scrolls to a cursor in the middle of a long buffer"):
+    assert(focusedRow("abcdefgh", 5, 4) == ("cde", "f", ""))
+    assert(focusedRow("abcdefgh", 1, 4) == ("a", "b", "cd"))
+
+  test("cursor after text that exactly fills the field scrolls by one cell"):
+    assert(focusedRow("abcd", 4, 4) == ("bcd", " ", ""))
+    assert(focusedRow("abcd", 3, 4) == ("abc", "d", ""))
+
+  test("unfocused render of a long buffer shows its start"):
+    val (cs, _) = render(TextField.view(TextField.State.of("abcdefgh"), lineWidth = 4), 4)
+    assert(cs.mkString == "abcd")
+
+  test("focused render keeps wide glyphs whole at the scroll boundary"):
+    // Half of the first glyph would be scrolled off, so all of it goes.
+    assert(focusedRow("你好", 2, 4) == ("好", " ", " "))
+    assert(focusedRow("abc中", 3, 4) == ("bc", "中", ""))
+
+  test("focused render keeps combining marks with their base character"):
+    // Scrolling past the first 'e' must not leave its accent at the row start.
+    assert(focusedRow("e\u0301abc", 5, 4) == ("abc", " ", ""))
+    assert(focusedRow("abe\u0301", 2, 3) == ("ab", "e\u0301", ""))
+    assert(focusedRow("abe\u0301", 3, 3) == ("ab", "e\u0301", ""))
+
+  test("focused render draws the cursor on a whole surrogate pair"):
+    val emoji = "\ud83d\ude00"
+    assert(focusedRow("a" + emoji, 1, 4) == ("a", emoji, " "))
+    assert(focusedRow("a" + emoji, 2, 4) == ("a", emoji, " "))
+
+  test("focused render clamps a cursor outside the buffer"):
+    assert(focusedRow("abcdef", 99, 4) == ("def", " ", ""))
+    assert(focusedRow("abcdef", -5, 4) == ("", "a", "bcd"))
+
+  test("focused render is exactly lineWidth cells with a visible cursor"):
+    for
+      buffer <- List(
+        "",
+        "abcdef",
+        "你好吗",
+        "a你b好",
+        "e\u0301e\u0301e\u0301",
+        "\u0301a",
+        "\u200b",
+        "\ud83d\ude00x\ud83d\ude00",
+        "a\tb"
+      )
+      cursor    <- -1 to buffer.length + 1
+      lineWidth <- -1 to 8
+    do
+      val (before, cell, after) = focusedRow(buffer, cursor, lineWidth)
+      val clue                  = s"[$buffer] cursor=$cursor lineWidth=$lineWidth"
+      assert(WCWidth.stringWidth(before + cell + after) == TextField.width(lineWidth), clue)
+      assert(WCWidth.stringWidth(cell) >= 1, clue)
 
   test("focused field with wide chars and cursor at end renders without crashing"):
     // Regression: cursor (a UTF-16 offset) was used to index the

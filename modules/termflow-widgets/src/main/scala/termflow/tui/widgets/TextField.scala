@@ -230,10 +230,9 @@ object TextField:
    *   - **unfocused**: text in `theme.foreground`. If buffer is empty and a
    *     placeholder was set, the placeholder is shown (no inverse cell).
    *
-   * The buffer is truncated to `lineWidth` cells. If the cursor sits past
-   * `lineWidth - 1` it's drawn at the rightmost cell — basic "scroll-to-end"
-   * behaviour. A future PR can add a viewport that scrolls horizontally;
-   * for v1, prefer choosing `lineWidth` ≥ the realistic input length.
+   * A buffer wider than `lineWidth` scrolls horizontally while focused, so
+   * the cursor and the text just before it stay visible. Unfocused, it shows
+   * its start.
    *
    * @param state     Field state.
    * @param at        Top-left cell. Defaults to `(1, 1)` for layout composition.
@@ -249,33 +248,15 @@ object TextField:
     val width           = math.max(1, lineWidth)
     val showPlaceholder = state.buffer.isEmpty && !focused && state.placeholder.nonEmpty
     val display         = if showPlaceholder then state.placeholder else state.buffer
-    val padded          = WCWidth.fitToCells(display, width)
 
     if focused then
-      // `state.cursor` is a UTF-16 code-unit offset, but `padded` is measured
-      // in display cells — the two diverge as soon as the buffer holds a wide
-      // (CJK/emoji) or zero-width glyph, so indexing `padded` by the raw
-      // cursor threw StringIndexOutOfBounds (and split surrogate pairs even
-      // when it didn't throw). Split on the cursor's *display column* instead.
-      val safeCursor = math.max(0, math.min(state.buffer.length, state.cursor))
-      val cursorCol  = math.min(width - 1, WCWidth.stringWidth(state.buffer.take(safeCursor)))
-      val before     = WCWidth.clipToCells(padded, cursorCol)
-      val rest       = padded.substring(before.length)
-      val (cursorChar, after) =
-        if rest.isEmpty then (" ", "")
-        else
-          val n = java.lang.Character.charCount(rest.codePointAt(0))
-          (rest.substring(0, n), rest.substring(n))
-      val baseStyle   = Style(fg = theme.primary)
-      val cursorStyle = Style(fg = theme.background, bg = theme.primary)
-      TextNode(
-        at.x,
-        at.y,
-        List(
-          Text(before, baseStyle),
-          Text(cursorChar, cursorStyle),
-          Text(after, baseStyle)
-        )
+      MultiLineInput.renderCursorRow(
+        state.buffer,
+        state.cursor,
+        width,
+        at,
+        base = Style(fg = theme.primary),
+        cursorStyle = Style(fg = theme.background, bg = theme.primary)
       )
     else
       // Placeholder text renders dimmed in the theme's secondary slot
@@ -283,7 +264,7 @@ object TextField:
       val style =
         if showPlaceholder then Style(fg = theme.secondary, dim = true, italic = true)
         else Style(fg = theme.foreground)
-      TextNode(at.x, at.y, List(Text(padded, style)))
+      TextNode(at.x, at.y, List(Text(WCWidth.fitToCells(display, width), style)))
 
   /** Width of a `TextField` rendered with the given `lineWidth`. */
   def width(lineWidth: Int): Int = math.max(1, lineWidth)

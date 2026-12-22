@@ -27,8 +27,15 @@ MDBOOK_OUTPUT='{"html":{}}' mdbook serve --open
 A plain `mdbook build` also checks links between pages, and needs
 [`mdbook-linkcheck2`](https://github.com/marxin/mdbook-linkcheck2) on your `PATH`.
 It has no macOS download, but the `Docs site` workflow runs it on every pull
-request that changes `docs/`. It does not report links to missing sections, so
-check `#anchors` by hand. The versions CI uses are in `.github/workflows/docs.yml`.
+request that changes `docs/`. The versions CI uses are in `.github/workflows/docs.yml`.
+
+It does not report links to missing sections (`#anchors`). A script does, also in
+the workflow; to run it on your machine (Python 3):
+
+```bash
+MDBOOK_OUTPUT='{"html":{}}' mdbook build
+./scripts/check_docs_anchors.py book
+```
 
 ## Scala 3 Style
 

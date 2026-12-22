@@ -7,6 +7,7 @@ on:
       - "docs/**"
       - "book.toml"
       - ".github/workflows/docs.yml"
+      - "scripts/check_docs_anchors.py"
       - "modules/**/src/main/scala/**"   # Scaladoc inputs
       - "build.sbt"
       - "project/**"
@@ -16,6 +17,7 @@ on:
       - "docs/**"
       - "book.toml"
       - ".github/workflows/docs.yml"
+      - "scripts/check_docs_anchors.py"
   workflow_dispatch:
 
 # Don't pile up Pages deploys; cancel in-progress runs from PRs but never the
@@ -50,9 +52,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin"
-          curl -sSL "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+          curl -fsSL "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
             | tar -xz -C "$HOME/.local/bin"
-          curl -sSL "https://github.com/marxin/mdbook-linkcheck2/releases/download/v${MDBOOK_LINKCHECK2_VERSION}/mdbook-linkcheck2-x86_64-unknown-linux-gnu.tar.gz" \
+          curl -fsSL "https://github.com/marxin/mdbook-linkcheck2/releases/download/v${MDBOOK_LINKCHECK2_VERSION}/mdbook-linkcheck2-x86_64-unknown-linux-gnu.tar.gz" \
             | tar -xz -C "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/mdbook" "$HOME/.local/bin/mdbook-linkcheck2"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -62,6 +64,9 @@ jobs:
 
       - name: Build mdBook
         run: mdbook build
+
+      - name: Check links to page sections
+        run: ./scripts/check_docs_anchors.py book/html
 
       - name: Merge Scaladoc into book/api
         run: |

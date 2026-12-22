@@ -361,7 +361,8 @@ object AnsiRenderer:
         else if old.width == 2 then row(x + 1) = RenderCell(' ', old.style, 1, " ")
         row(x) = cell
 
-    def drawString(x: Int, y: Int, str: String, style: Style): Unit =
+    def drawString(x: Int, y: Int, raw: String, style: Style): Unit =
+      val str               = WCWidth.expandTabs(raw)
       var col               = x
       var i                 = 0
       var lastGlyphCol: Int = -1
@@ -385,7 +386,7 @@ object AnsiRenderer:
           putCell(col, y, RenderCell(glyph.charAt(0), style, 1, glyph))
           lastGlyphCol = col
           col += 1
-        // Control characters are dropped: the terminal would act on them.
+        // Other control characters are dropped: the terminal would act on them.
         // Combining marks / variation selectors / zero-width:
         // attach them to the previous visible glyph so emoji presentation
         // sequences like U+2764 U+FE0F survive into the emitted cell text.

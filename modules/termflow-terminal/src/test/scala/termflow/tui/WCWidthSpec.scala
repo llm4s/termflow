@@ -194,6 +194,15 @@ class WCWidthSpec extends AnyFunSuite:
     }
   }
 
+  test("a tab measures and clips as four cells") {
+    assert(WCWidth.stringWidth("a\tb") == 6)
+    assert(WCWidth.clipToCells("a\tb", 4) == "a")
+    assert(WCWidth.clipToCells("a\tb", 5) == "a\t")
+    assert(WCWidth.fitToCells("a\tb", 4) == "a   ")
+    assert(WCWidth.charIndexAtCell("a\tb", 2) == 2)
+    assert(WCWidth.charIndexAtCell("a\tb", 6) == 3)
+  }
+
   test("stripControls removes C0, DEL and C1 and keeps everything else") {
     val controls = ((0x00 to 0x1f) ++ (0x7f to 0x9f)).map(_.toChar).mkString
     val kept     = " ~\u00a0" + eAcute + "\u200d\ufe0f中" + rocket

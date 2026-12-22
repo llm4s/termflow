@@ -238,6 +238,12 @@ class ListViewSpec extends AnyFunSuite:
     assert(WCWidth.stringWidth(row) == 7, s"width ${WCWidth.stringWidth(row)} for [$row]")
     assert(row.count(_.isSurrogate) % 2 == 0, "no lone surrogate half")
 
+  test("a tab in an item is drawn as four spaces and counted when truncating"):
+    val state  = ListView.State.of(Vector("a\tb", "a\tbcdef"), visibleRows = 2)
+    val v      = ListView.view(state, lineWidth = 10)
+    val (g, _) = render(v, 12, 2)
+    assert(g.map(_.mkString).toList == List("  a    b    ", "  a    bcd  "))
+
   test("width helper reports >= 3 regardless of input"):
     assert(ListView.width(30) == 30)
     assert(ListView.width(2) == 3)

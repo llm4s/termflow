@@ -135,6 +135,12 @@ class TableSpec extends AnyFunSuite:
     assert(cs(3).mkString.contains("pear"))
     assert(cs(4).mkString.contains("grape"))
 
+  test("a tab in a cell is drawn as four spaces and keeps the columns aligned"):
+    val v      = Table.view(Table.State.of(cols, Vector(Row("a\tb", 1), Row("ab", 2)), visibleRows = 2))
+    val (g, _) = render(v, Table.width(cols), 4)
+    assert(g(2).mkString.startsWith("a    b "))
+    assert(g(2).indexOf('1') == g(3).indexOf('2'))
+
   test("focused render paints the selected row in inverse video"):
     val s = Table.State.of(cols, rows3, visibleRows = 3).copy(body = ListView.State.of(rows3, 3).copy(selected = 1))
     val v = Table.view(s, focused = true)

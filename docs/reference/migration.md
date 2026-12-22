@@ -46,6 +46,14 @@ case KeyDecoder.InputKey.Ctrl('C') => Tui(model, Cmd.Exit)
 kill the app. See the
 [clean-shutdown cookbook](../cookbook/clean-shutdown.md).
 
+### A tab takes four cells
+
+A tab in a `TextNode`, an `InputNode` or a widget's text used to count
+as no cells. It is now drawn as four spaces, and `WCWidth.stringWidth`,
+`clipToCells`, `fitToCells` and `charIndexAtCell` count it as four cells
+instead of none. `WCWidth.codePointWidth('\t')` is still `-1`. If you
+replaced tabs yourself before drawing, you no longer need to.
+
 ## What's new since 0.2.0
 
 ### Recoverable error overlay

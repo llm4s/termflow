@@ -61,6 +61,10 @@ A few invariants:
 - **Only the topmost `InputNode` is live.** It carries the hardware
   cursor position. Nested input nodes are drawn but inert.
 
+- **A tab is four cells wide.** It is drawn as four spaces, not up to a
+  tab stop, and `WCWidth.stringWidth` counts it so. Other control
+  characters are dropped.
+
 > File: `modules/termflow-screen/src/main/scala/termflow/tui/vdom.scala`.
 
 ## Layout DSL

@@ -618,8 +618,19 @@ class AnsiRendererSpec extends AnyFunSuite:
     }
 
   test("control characters are absent from the frame's cells and take no column"):
-    val frame = AnsiRenderer.buildFrame(textRoot("a\t\u0000\u001bb"))
+    val frame = AnsiRenderer.buildFrame(textRoot("a\r\u0000\u001bb"))
     assert(frame.cells(0).take(2).map(_.glyph).toList == List("a", "b"))
+
+  test("a tab takes four cells in text, layouts and input"):
+    val parts = TextNode(XCoord(1), YCoord(1), List(Text("a\t", Style()), Text("b", Style())))
+    val frame = AnsiRenderer.buildFrame(RootNode(8, 1, List(parts), None))
+    assert(frame.cells(0).map(_.glyph).mkString == "a    b  ")
+    assert(Layout.Elem(parts).measure == (6, 1))
+
+    val input: InputNode = InputNode(XCoord(1), YCoord(1), "a\tbc", Style(), cursor = 2, lineWidth = 8)
+    val typed            = AnsiRenderer.buildFrame(RootNode(10, 1, Nil, Some(input)))
+    assert(typed.cells(0).map(_.glyph).mkString == "a    bc   ")
+    assert(typed.cursor.contains(Coord(XCoord(6), YCoord(1))))
 
   test("zero-width characters still attach to the previous glyph"):
     val zwj = "\ud83d\udc68\u200d\ud83d\udcbb"

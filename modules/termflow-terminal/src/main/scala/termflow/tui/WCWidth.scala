@@ -48,17 +48,17 @@ object WCWidth:
     else codePointWidth(ch.toInt)
 
   /**
-   * Sum of [[codePointWidth]] across `s`, treating control characters as
-   * width 0 (they would otherwise drag the total negative). Use this for
-   * layout calculations — cell counts, viewport sizing, scroll offsets.
+   * Sum of [[codePointWidth]] across `s`, treating a tab as width 4, as it
+   * is drawn, and other control characters as width 0 (they would otherwise
+   * drag the total negative). Use this for layout calculations — cell
+   * counts, viewport sizing, scroll offsets.
    */
   def stringWidth(s: String): Int =
     var i     = 0
     var total = 0
     while i < s.length do
       val cp = s.codePointAt(i)
-      val w  = codePointWidth(cp)
-      if w > 0 then total += w
+      total += cells(cp)
       i += java.lang.Character.charCount(cp)
     total
 
@@ -71,13 +71,20 @@ object WCWidth:
     while i < s.length && !Character.isISOControl(s.charAt(i)) do i += 1
     if i == s.length then s else s.filterNot(Character.isISOControl(_))
 
-  /** `s` with each tab as four spaces, so it takes the same cells wherever the row is cut or scrolled. */
-  private[tui] def expandTabs(s: String): String = s.replace("\t", "    ")
+  /** Cells of a tab: always the same number, wherever the row is cut or scrolled. */
+  private val TabCells = 4
+
+  /** `s` with each tab as four spaces, as it is drawn. */
+  private[tui] def expandTabs(s: String): String = s.replace("\t", " " * TabCells)
+
+  /** Cells `cp` takes when drawn. */
+  private def cells(cp: Int): Int =
+    if cp == '\t' then TabCells else math.max(0, codePointWidth(cp))
 
   /**
    * Longest prefix of `s` whose display width is at most `maxCells`, never
-   * splitting a wide glyph or surrogate pair. Zero-width and control
-   * characters are kept and count as 0 cells. Empty when `maxCells <= 0`.
+   * splitting a wide glyph or surrogate pair. A tab counts as 4 cells; zero-width
+   * and other control characters are kept and count as 0. Empty when `maxCells <= 0`.
    */
   def clipToCells(s: String, maxCells: Int): String =
     if maxCells <= 0 then ""
@@ -86,7 +93,7 @@ object WCWidth:
       var i = 0
       while i < s.length do
         val cp = s.codePointAt(i)
-        w += math.max(0, codePointWidth(cp))
+        w += cells(cp)
         if w > maxCells then return s.substring(0, i)
         i += java.lang.Character.charCount(cp)
       s
@@ -109,7 +116,7 @@ object WCWidth:
     var i = 0
     while i < s.length && w < targetCells do
       val cp = s.codePointAt(i)
-      w += math.max(0, codePointWidth(cp))
+      w += cells(cp)
       i += java.lang.Character.charCount(cp)
     i
 

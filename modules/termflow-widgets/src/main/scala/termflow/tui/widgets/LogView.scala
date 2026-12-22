@@ -170,7 +170,8 @@ object LogView:
    * Map a `MouseEvent.Scroll` to a `LogView` scroll delta (negative for
    * up / older lines, positive for down / newer lines), provided the
    * scroll happened inside the viewport rectangle. Horizontal scroll
-   * (`Left` / `Right`) is ignored.
+   * (`Left` / `Right`) is ignored. `scrollOffset` counts up from the
+   * tail, so subtract the delta from it.
    *
    * Apps wire this into their `update`:
    *
@@ -178,7 +179,9 @@ object LogView:
    * case Msg.Key(InputKey.Mouse(ev)) =>
    *   val viewportRect = LogView.Viewport(at, width, height)
    *   LogView.scrollDelta(ev, viewportRect) match
-   *     case Some(d) => Tui(scrollBy(model, d))
+   *     case Some(d) =>
+   *       val max = LogView.maxScroll(model.lines, width, height, wrap = true)
+   *       model.copy(scrollOffset = (model.scrollOffset - d).max(0).min(max)).tui
    *     case None    => model.tui
    * }}}
    *

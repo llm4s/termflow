@@ -17,10 +17,10 @@ import termflow.tui.widgets
  *     last assistant entry. The sub auto-cancels when the response is
  *     fully delivered.
  *   - **Real scrollback.** The transcript renders through
- *     `widgets.LogView` with an explicit `scrollOffset` and an
- *     `autoTail` flag. New tokens push the viewport to the bottom only
- *     while the user is auto-tailing; if they've scrolled up, the
- *     viewport stays put until they scroll back down.
+ *     `widgets.LogView` with a `scrollOffset` counted from the newest
+ *     row. At `0` the viewport follows new tokens; if the user has
+ *     scrolled up, new rows are added to the offset, so the viewport
+ *     stays put until they scroll back down.
  *   - **Layout.Border.** Title + help on top, transcript in the
  *     center, status + prompt on the bottom — no hand-rolled box
  *     coordinates.
@@ -65,13 +65,14 @@ object ChatStreamApp:
     height: Int,
     entries: Vector[Entry],
     scrollOffset: Int,
-    autoTail: Boolean,
     prompt: Prompt.State,
     streaming: Option[Streaming],
     ticker: Sub[Msg],
     status: String,
     input: Sub[Msg]
-  )
+  ):
+    /** Following the newest text: `LogView` counts `scrollOffset` up from the tail. */
+    def autoTail: Boolean = scrollOffset == 0
 
   enum Msg:
     case ConsoleInputKey(k: KeyDecoder.InputKey)
@@ -100,7 +101,6 @@ object ChatStreamApp:
       height = height,
       entries = WelcomeEntries,
       scrollOffset = 0,
-      autoTail = true,
       prompt = Prompt.State(),
       streaming = None,
       ticker = Sub.NoSub,
@@ -156,7 +156,8 @@ object ChatStreamApp:
 
   // ---- Scrolling ----------------------------------------------------------
 
-  private def transcriptCapacity(m: Model): Int = math.max(3, m.height - 4)
+  /** Rows between the title block (3 rows) and the status and prompt rows. */
+  private def transcriptCapacity(m: Model): Int = math.max(3, m.height - 5)
 
   private def transcriptWidth(m: Model): Int = math.max(20, m.width - 2)
 
@@ -176,30 +177,25 @@ object ChatStreamApp:
       }
       .dropRight(1)
 
-  private def maxScroll(m: Model): Int =
-    widgets.LogView.maxScroll(
-      transcriptLines(m),
-      width = transcriptWidth(m),
-      height = transcriptCapacity(m),
-      wrap = true
-    )
+  private def displayRows(m: Model): Int =
+    widgets.LogView.displayLineCount(transcriptLines(m), transcriptWidth(m), wrap = true)
 
-  private def clampScroll(m: Model): Model =
-    val mx     = maxScroll(m)
-    val offset = math.max(0, math.min(mx, m.scrollOffset))
-    val tail   = offset == mx
-    if offset == m.scrollOffset && tail == m.autoTail then m
-    else m.copy(scrollOffset = offset, autoTail = tail)
+  private def scrollTo(m: Model, offset: Int): Model =
+    val maxScroll = math.max(0, displayRows(m) - transcriptCapacity(m))
+    m.copy(scrollOffset = math.max(0, math.min(maxScroll, offset)))
 
-  /** After a model change that changed the buffer length, optionally re-tail. */
-  private def afterTextChange(m: Model): Model =
-    if m.autoTail then m.copy(scrollOffset = maxScroll(m))
-    else clampScroll(m)
+  /** Negative `delta` moves to older text, as in `LogView.scrollDelta`. */
+  private def scrollBy(m: Model, delta: Int): Model = scrollTo(m, m.scrollOffset - delta)
 
-  private def scrollBy(m: Model, delta: Int): Model =
-    val mx  = maxScroll(m)
-    val nxt = math.max(0, math.min(mx, m.scrollOffset + delta))
-    m.copy(scrollOffset = nxt, autoTail = nxt == mx)
+  /** Follow the tail, or, when scrolled up, add the new rows to the offset so the same text stays in view. */
+  private def afterTextChange(before: Model, after: Model): Model =
+    if before.autoTail then after
+    else scrollTo(after, before.scrollOffset + displayRows(after) - displayRows(before))
+
+  /** Take the current terminal size; a smaller transcript may no longer reach the old scroll position. */
+  def resized(m: Model, width: Int, height: Int): Model =
+    if width == m.width && height == m.height then m
+    else scrollTo(m.copy(width = width, height = height), m.scrollOffset)
 
   // ---- Pure step -----------------------------------------------------------
 
@@ -218,10 +214,9 @@ object ChatStreamApp:
     msg match
       case Msg.Quit                 => StepResult.ExitNow(m)
       case Msg.ConsoleInputError(_) => StepResult.StayInModel(m)
-      case Msg.TokenTick            => StepResult.StayInModel(afterTextChange(consumeOneToken(m)))
+      case Msg.TokenTick            => StepResult.StayInModel(afterTextChange(m, consumeOneToken(m)))
       case Msg.ScrollBy(d)          => StepResult.StayInModel(scrollBy(m, d))
-      case Msg.ScrollToEnd =>
-        StepResult.StayInModel(m.copy(scrollOffset = maxScroll(m), autoTail = true))
+      case Msg.ScrollToEnd          => StepResult.StayInModel(m.copy(scrollOffset = 0))
       case Msg.Clear =>
         if m.ticker.isActive then m.ticker.cancel()
         StepResult.StayInModel(
@@ -230,7 +225,6 @@ object ChatStreamApp:
             streaming = None,
             ticker = Sub.NoSub,
             scrollOffset = 0,
-            autoTail = true,
             status = "cleared"
           )
         )
@@ -249,7 +243,7 @@ object ChatStreamApp:
             streaming = Some(Streaming(response, replyIdx)),
             status = "streaming…"
           )
-          StepResult.StartStreaming(afterTextChange(nextModel), intervalMs = 40L)
+          StepResult.StartStreaming(afterTextChange(m, nextModel), intervalMs = 40L)
 
       case Msg.ConsoleInputKey(k) =>
         // Scroll keys take priority over the prompt.
@@ -258,7 +252,7 @@ object ChatStreamApp:
           case ArrowDown          => StepResult.StayInModel(scrollBy(m, +1))
           case PageUp             => StepResult.StayInModel(scrollBy(m, -transcriptCapacity(m)))
           case PageDown           => StepResult.StayInModel(scrollBy(m, +transcriptCapacity(m)))
-          case End                => StepResult.StayInModel(m.copy(scrollOffset = maxScroll(m), autoTail = true))
+          case End                => step(m, Msg.ScrollToEnd)
           case Ctrl('L')          => step(m, Msg.Clear)
           case Ctrl('C') | Escape => StepResult.ExitNow(m)
           case Mouse(ev)          =>
@@ -371,8 +365,7 @@ object ChatStreamApp:
       initialModel(ctx.terminal.width, ctx.terminal.height, keys).tui
 
     override def update(m: Model, msg: Msg, ctx: RuntimeCtx[Msg]): Tui[Model, Msg] =
-      val sized = m.copy(width = ctx.terminal.width, height = ctx.terminal.height)
-      step(sized, msg) match
+      step(resized(m, ctx.terminal.width, ctx.terminal.height), msg) match
         case StepResult.StayInModel(next)        => next.tui
         case StepResult.ExitNow(next)            => Tui(next, Cmd.Exit)
         case StepResult.StartStreaming(next, ms) =>

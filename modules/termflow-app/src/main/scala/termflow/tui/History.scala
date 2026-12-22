@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
-import scala.jdk.CollectionConverters.*
 
 /** Abstraction for loading and persisting command history. */
 trait HistoryStore:
@@ -25,7 +24,8 @@ final case class FileHistoryStore(path: Path, maxEntries: Int = 200) extends His
     try
       ensureDir()
       if Files.exists(path) then
-        val all = Files.readAllLines(path).asScala.toVector
+        // Not readAllLines: it throws on invalid UTF-8, which would drop every entry.
+        val all = new String(Files.readAllBytes(path), StandardCharsets.UTF_8).linesIterator.toVector
         // Keep the most recent entries, preserving full chronological history.
         all.takeRight(maxEntries)
       else Vector.empty

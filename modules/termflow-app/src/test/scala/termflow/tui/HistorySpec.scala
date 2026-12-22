@@ -1,5 +1,6 @@
 package termflow.tui
 
+import org.scalatest.Assertion
 import org.scalatest.funsuite.AnyFunSuite
 import termflow.tui.KeyDecoder.InputKey
 import termflow.tui.TuiPrelude.*
@@ -108,6 +109,60 @@ class HistorySpec extends AnyFunSuite:
     Files.deleteIfExists(path)
     Files.deleteIfExists(parent)
     Files.deleteIfExists(tmp)
+
+  private def withHistoryFile(content: Array[Byte])(body: java.nio.file.Path => Assertion): Assertion =
+    import java.nio.file.Files
+    val path = Files.createTempFile("history-test", ".log")
+    try
+      Files.write(path, content)
+      body(path)
+    finally Files.deleteIfExists(path): Unit
+
+  // 0xff is never valid in UTF-8.
+  private val damaged: Array[Byte] =
+    "one\ncaf\u00e9\nb".getBytes("UTF-8") ++ Array(0xff.toByte) ++ "d\nfour\n".getBytes("UTF-8")
+
+  test("FileHistoryStore loads the other entries when one has an invalid byte"):
+    withHistoryFile(damaged) { path =>
+      assert(FileHistoryStore(path).load() == Vector("one", "caf\u00e9", "b\ufffdd", "four"))
+    }
+
+  test("FileHistoryStore append after a damaged load keeps the bytes already in the file"):
+    import java.nio.file.Files
+    withHistoryFile(damaged) { path =>
+      val store = FileHistoryStore(path, maxEntries = 2)
+      assert(store.load() == Vector("b\ufffdd", "four"))
+      store.append("five")
+      val expected = damaged ++ s"five${System.lineSeparator()}".getBytes("UTF-8")
+      assert(Files.readAllBytes(path).sameElements(expected))
+    }
+
+  test("FileHistoryStore append after a failed read keeps the bytes already in the file"):
+    import java.nio.file.Files
+    withHistoryFile(damaged) { path =>
+      val store = FileHistoryStore(path)
+      assume(path.toFile.setReadable(false) && !Files.isReadable(path))
+      assert(store.load().isEmpty)
+      store.append("five")
+      assert(path.toFile.setReadable(true))
+      val expected = damaged ++ s"five${System.lineSeparator()}".getBytes("UTF-8")
+      assert(Files.readAllBytes(path).sameElements(expected))
+    }
+
+  test("FileHistoryStore splits lines on LF, CRLF and CR only"):
+    val cases = Vector(
+      ""                                   -> Vector.empty,
+      "\n"                                 -> Vector(""),
+      "a\nb"                               -> Vector("a", "b"),
+      "a\r\nb\r\n"                         -> Vector("a", "b"),
+      "a\rb\r"                             -> Vector("a", "b"),
+      "a\n\nb\n\n"                         -> Vector("a", "", "b", ""),
+      "a\n\rb"                             -> Vector("a", "", "b"),
+      "a\fb\u000bc\u0085d\u2028e\u2029f\n" -> Vector("a\fb\u000bc\u0085d\u2028e\u2029f")
+    )
+    cases.foreach { (content, expected) =>
+      withHistoryFile(content.getBytes("UTF-8"))(path => assert(FileHistoryStore(path).load() == expected))
+    }
 
   test("InMemoryHistoryStore respects maxEntries and trims blank input"):
     val store = InMemoryHistoryStore(initialEntries = Vector("one", "two"), maxEntries = 2)

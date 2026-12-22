@@ -76,7 +76,8 @@ object Sub:
    *
    * The testkit uses this marker to tell timers apart from input-/resize-style
    * subs so it can start exactly the clock-driven ones against a `ManualClock`
-   * during `advanceTime`, while leaving thread-spawning subs dormant.
+   * during `advanceTime` (including those registered by a tick's `update`),
+   * while leaving thread-spawning subs dormant.
    */
   trait TimerSub[+Msg] extends Sub[Msg]
 

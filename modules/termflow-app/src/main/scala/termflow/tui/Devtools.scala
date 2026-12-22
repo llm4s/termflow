@@ -661,6 +661,7 @@ object Devtools:
       new RuntimeCtx[Ms]:
         override def terminal: TerminalBackend = innerTerminal(real.terminal)
         override def config: TermFlowConfig    = real.config
+        override def clock: Clock              = real.clock
         override def publish(cmd: Cmd[Ms]): Unit = cmd match
           case Cmd.GCmd(_) if paused && publishedWhilePaused.incrementAndGet() > MaxPublishedWhilePaused => ()
           case _ => real.publish(liftCmd(cmd))

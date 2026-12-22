@@ -12,9 +12,6 @@ import java.io.Reader
 import java.io.StringReader
 import java.io.StringWriter
 import java.io.Writer
-import java.util.concurrent.Semaphore
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.Future
 
 class DevtoolsWrapSpec extends AnyFunSuite:
@@ -386,28 +383,39 @@ class DevtoolsWrapSpec extends AnyFunSuite:
     assert(d.model.inner == Vector(LoadMsg.Loaded(1)))
     assert(d.observedErrors.size == 1)
 
-  test("Sub.Every ticks that fire while paused are not replayed"):
-    val fired = new AtomicInteger(0)
-    val ticks = new Semaphore(0)
+  test("advanceTime drives a wrapped app's Sub.Every in virtual time"):
+    var timer: Sub[LoadMsg] = Sub.NoSub
+    val seen                = Vector.newBuilder[Long]
     val d = loadingDriver { ctx =>
-      Sub.Every(
-        1L,
-        () =>
-          fired.incrementAndGet(): Unit
-          ticks.release()
-          LoadMsg.Tick
-        ,
-        ctx
-      ): Unit
+      timer = Sub.Every(100L, () => { seen += ctx.clock.instant().toEpochMilli; LoadMsg.Tick }, ctx)
     }
-    d.send(WrapMsg.Toggle)
-    val firedBeforePause = fired.get()
-    ticks.drainPermits(): Unit
-    assert(ticks.tryAcquire(20, 5, TimeUnit.SECONDS))
+    d.advanceTime(99L)
+    assert(d.model.inner.isEmpty, "the first tick comes one period after registration")
+    d.advanceTime(201L)
+    assert(d.model.inner == Vector.fill(3)(LoadMsg.Tick))
+    assert(seen.result() == Vector(100L, 200L, 300L))
+    timer.cancel()
+    d.advanceTime(500L)
+    assert(d.model.inner.size == 3)
+
+  test("cancelling through the real ctx stops a wrapped app's Sub.Every"):
+    val d = loadingDriver(ctx => Sub.Every(100L, () => LoadMsg.Tick, ctx): Unit)
+    d.advanceTime(100L)
     d.ctx.cancelSubs()
-    drain(d)
+    d.advanceTime(500L)
+    assert(d.model.inner == Vector(LoadMsg.Tick))
+
+  test("Sub.Every ticks that fire while paused are not replayed"):
+    var fired = 0
+    val d     = loadingDriver(ctx => Sub.Every(100L, () => { fired += 1; LoadMsg.Tick }, ctx): Unit)
+    d.advanceTime(100L)
     d.send(WrapMsg.Toggle)
-    assert(d.model.inner.size <= firedBeforePause)
+    d.advanceTime(500L)
+    assert(fired == 6)
+    d.send(WrapMsg.Toggle)
+    assert(d.model.inner == Vector(LoadMsg.Tick))
+    d.advanceTime(100L)
+    assert(d.model.inner == Vector(LoadMsg.Tick, LoadMsg.Tick), "the timer carries on in Live")
 
   test("messages published by a background source while paused are held up to a limit"):
     var inner: RuntimeCtx[LoadMsg] = null

@@ -174,3 +174,107 @@ class TuiTestDriverSpec extends AnyFunSuite:
     // The init call produced a Cmd.NoCmd as well, so the sequence is
     // NoCmd (init), NoCmd (Inc), Exit (Quit).
     assert(d.cmds == List(Cmd.NoCmd, Cmd.NoCmd, Cmd.Exit))
+
+  // --- advanceTime ----------------------------------------------------------
+
+  /** Model is a log of (message, virtual time seen in `update`). */
+  private class TimerApp(
+    onInit: RuntimeCtx[String] => Unit,
+    onMsg: (String, RuntimeCtx[String]) => Cmd[String] = (_, _) => Cmd.NoCmd
+  ) extends TuiApp[Vector[(String, Long)], String]:
+    override def init(ctx: RuntimeCtx[String]): Tui[Vector[(String, Long)], String] =
+      onInit(ctx)
+      Tui(Vector.empty)
+    override def update(
+      m: Vector[(String, Long)],
+      msg: String,
+      ctx: RuntimeCtx[String]
+    ): Tui[Vector[(String, Long)], String] =
+      Tui(m :+ (msg -> ctx.clock.instant().toEpochMilli), onMsg(msg, ctx))
+    override def view(m: Vector[(String, Long)]): RootNode = RootNode(10, 1, Nil, None)
+    override def toMsg(input: PromptLine): Result[String]  = Right(input.value)
+
+  private def timerDriver(app: TimerApp): TuiTestDriver[Vector[(String, Long)], String] =
+    val d = TuiTestDriver(app, width = 10, height = 1)
+    d.init()
+    d
+
+  private def now(d: TuiTestDriver[?, ?]): Long = d.ctx.manualClock.currentMillis
+
+  test("advanceTime: update sees each tick's own time"):
+    val d = timerDriver(TimerApp(ctx => Sub.Every(100L, () => "t", ctx): Unit))
+    d.advanceTime(250L)
+    assert(d.model == Vector("t" -> 100L, "t" -> 200L))
+    assert(now(d) == 250L)
+    d.advanceTime(50L)
+    assert(d.model.last == ("t" -> 300L))
+
+  test("advanceTime: a timer that cancels itself on its first tick ticks once"):
+    var timer: Sub[String] = Sub.NoSub
+    val d = timerDriver(
+      TimerApp(
+        ctx => timer = Sub.Every(100L, () => "t", ctx),
+        (_, _) => { timer.cancel(); Cmd.NoCmd }
+      )
+    )
+    d.advanceTime(500L)
+    assert(d.model == Vector("t" -> 100L))
+    assert(now(d) == 500L)
+
+  test("advanceTime: a timer replaced by a slower one follows the new period"):
+    var timer: Sub[String] = Sub.NoSub
+    val d = timerDriver(
+      TimerApp(
+        ctx => timer = Sub.Every(100L, () => "fast", ctx),
+        (msg, ctx) =>
+          if msg == "fast" then
+            timer.cancel()
+            timer = Sub.Every(200L, () => "slow", ctx)
+          Cmd.NoCmd
+      )
+    )
+    d.advanceTime(500L)
+    assert(d.model == Vector("fast" -> 100L, "slow" -> 300L, "slow" -> 500L))
+
+  test("advanceTime: two timers interleave, and ties follow registration order"):
+    val d = timerDriver(TimerApp { ctx =>
+      Sub.Every(100L, () => "a", ctx): Unit
+      Sub.Every(150L, () => "b", ctx): Unit
+    })
+    d.advanceTime(300L)
+    assert(d.model == Vector("a" -> 100L, "b" -> 150L, "a" -> 200L, "a" -> 300L, "b" -> 300L))
+
+  test("advanceTime: a timer started by a tick's follow-up command fires in the remaining time"):
+    val d = timerDriver(
+      TimerApp(
+        ctx => Sub.Every(200L, () => "a", ctx): Unit,
+        (msg, ctx) =>
+          msg match
+            case "a"     => Cmd.GCmd("start")
+            case "start" => Sub.Every(50L, () => "b", ctx): Unit; Cmd.NoCmd
+            case _       => Cmd.NoCmd
+      )
+    )
+    d.advanceTime(320L)
+    assert(d.model == Vector("a" -> 200L, "start" -> 200L, "b" -> 250L, "b" -> 300L))
+    assert(now(d) == 320L)
+
+  test("advanceTime: stops at the tick that exits the app"):
+    val d = timerDriver(TimerApp(ctx => Sub.Every(100L, () => "t", ctx): Unit, (_, _) => Cmd.Exit))
+    d.advanceTime(500L)
+    assert(d.exited)
+    assert(d.model == Vector("t" -> 100L))
+    assert(now(d) == 100L)
+
+  test("advanceTime: zero duration fires no tick but applies published commands"):
+    val d = timerDriver(TimerApp(ctx => Sub.Every(100L, () => "t", ctx): Unit))
+    d.ctx.publish(Cmd.GCmd("published"))
+    d.advanceTime(0L)
+    assert(d.model == Vector("published" -> 0L))
+    assert(now(d) == 0L)
+    d.advanceTime(100L)
+    assert(d.model.last == ("t" -> 100L))
+
+  test("advanceTime: a negative duration is rejected"):
+    val d = timerDriver(TimerApp(_ => ()))
+    assertThrows[IllegalArgumentException](d.advanceTime(-1L))

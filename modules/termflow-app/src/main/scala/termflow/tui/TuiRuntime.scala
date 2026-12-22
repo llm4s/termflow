@@ -70,7 +70,8 @@ trait RuntimeCtx[Msg] extends EventSink[Msg]:
    * Clock used to read wall-clock time and to schedule timer subscriptions
    * ([[Sub.Every]]). Defaults to the real [[SystemClock]]; the testkit's
    * `TestRuntimeCtx` overrides it with a `ManualClock` so timers advance
-   * deterministically under test.
+   * deterministically under test. A `RuntimeCtx` that wraps another one must
+   * forward its clock, or timers created through the wrapper use real time.
    */
   def clock: Clock = SystemClock
 

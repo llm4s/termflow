@@ -22,8 +22,9 @@ import scala.collection.mutable
  *
  * Captures published commands into an in-memory buffer and records any
  * subscriptions that apps register during `init`/`update`, but deliberately
- * does NOT drive subscription threads — timers, input readers, and resize
- * polls stay dormant so tests remain fully deterministic.
+ * does NOT drive subscription threads — input readers and resize polls stay
+ * dormant, and timers tick only through [[TuiTestDriver.advanceTime]] — so
+ * tests remain fully deterministic.
  */
 final class TestRuntimeCtx[Msg](
   override val terminal: TerminalBackend,

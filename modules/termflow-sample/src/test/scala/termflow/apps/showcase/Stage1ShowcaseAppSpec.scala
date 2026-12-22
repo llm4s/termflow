@@ -143,6 +143,13 @@ class Stage1ShowcaseAppSpec extends AnyFunSuite:
     assert(rendered.contains("hello pasted world"), s"expected payload in $rendered")
   }
 
+  test("a long Paste preview is cut to 40 cells without splitting an emoji") {
+    val d = driver
+    d.send(Stage1ShowcaseApp.Msg.Key(InputKey.Paste("a\n" + "\ud83c\udf89" * 40)))
+    val expected = "a\\n" + "\ud83c\udf89" * 18 + "…"
+    assert(d.model.lastEvent.contains(s"paste(82 chars) \"$expected\""))
+  }
+
   // ---- Mouse hit-testing on the Themes / Borders panels --------------------
 
   /**

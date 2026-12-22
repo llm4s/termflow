@@ -157,6 +157,27 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(d.model.status == "quit")
     assert(d.exited)
 
+  List('C', 'Q').foreach { quitKey =>
+    test(s"Ctrl+$quitKey in a dialog quits as in the main view, and never past unsaved changes"):
+      def press(keys: InputKey*): TuiTestDriver[EditorApp.Model, EditorApp.Msg] =
+        val d = TuiTestDriver(EditorApp.App, width = 80, height = 24)
+        d.init()
+        keys.foreach(k => d.send(EditorApp.Msg.KeyPressed(k)))
+        d
+      val quit = KeySim.ctrl(quitKey)
+      val ask  = Some(EditorApp.Dialog.ConfirmQuit(yesFocused = false, dirtyCount = 1))
+      assert(press(KeySim.ctrl('O'), quit).exited)
+
+      val opening = press(KeySim.char('x'), KeySim.ctrl('O'), quit)
+      assert(!opening.exited)
+      assert(opening.model.dialog == ask)
+
+      // With the question already open, it stays open and goes back to "No".
+      val asked = press(KeySim.char('x'), quit, KeySim.Tab, quit)
+      assert(!asked.exited)
+      assert(asked.model.dialog == ask)
+  }
+
   test("Menu File → Quit exits when nothing is dirty and confirms otherwise"):
     def quitViaMenu(before: InputKey*): TuiTestDriver[EditorApp.Model, EditorApp.Msg] =
       val d = TuiTestDriver(EditorApp.App, width = 80, height = 24)

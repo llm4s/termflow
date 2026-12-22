@@ -224,9 +224,12 @@ object EditorApp:
     case ExitNow(model: Model)
 
   def step(m: Model, msg: Msg): StepResult =
+    import KeyDecoder.InputKey.Ctrl
     msg match
       case Msg.Quit        => StepResult.ExitNow(m)
       case Msg.KeyError(_) => StepResult.StayInModel(m)
+      // Also inside a dialog, which the quit question then replaces.
+      case Msg.KeyPressed(Ctrl('Q') | Ctrl('C')) => exitIfQuit(requestQuit(m.copy(dialog = None)))
       case Msg.KeyPressed(k) =>
         m.dialog match
           case Some(d) => exitIfQuit(handleDialogKey(m, d, k))
@@ -278,9 +281,6 @@ object EditorApp:
   private def handleNormalKey(m: Model, k: KeyDecoder.InputKey): StepResult =
     import KeyDecoder.InputKey.*
     k match
-      // Quit shortcuts.
-      case Ctrl('Q') | Ctrl('C') => exitIfQuit(requestQuit(m))
-
       // Buffer + IO shortcuts.
       case Ctrl('N') => StepResult.StayInModel(newBuffer(m))
       case Ctrl('O') => StepResult.StayInModel(m.copy(dialog = Some(Dialog.OpenPath("", 0))))

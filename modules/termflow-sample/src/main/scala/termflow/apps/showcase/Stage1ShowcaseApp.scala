@@ -1296,9 +1296,8 @@ object Stage1ShowcaseApp:
         case Ctrl(c)               => s"key  Ctrl+${c}"
         case Modified(inner, mods) => s"key  ${describeMods(mods)}+${describeKey(inner)}"
         case Paste(text) =>
-          val preview = text.take(40).replace("\n", "\\n").replace("\r", "\\r")
-          val suffix  = if text.length > 40 then "…" else ""
-          s"paste(${text.length} chars) \"$preview$suffix\""
+          val preview = widgets.LogView.truncateLine(text.replace("\n", "\\n").replace("\r", "\\r"), 40)
+          s"paste(${text.length} chars) \"$preview\""
         case Mouse(ev) => s"mouse ${describeMouse(ev)}"
         case other     => s"key  ${describeKey(other)}"
 

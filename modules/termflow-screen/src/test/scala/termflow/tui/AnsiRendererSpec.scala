@@ -7,19 +7,6 @@ import java.io.StringWriter
 
 class AnsiRendererSpec extends AnyFunSuite:
 
-  private def captureAnsiRendererOut(root: RootNode, inputOnly: Boolean = false): String =
-    val out = new StringWriter()
-    val backend = new TerminalBackend:
-      override def reader        = new StringReader("")
-      override def writer        = out
-      override def width: Int    = root.width
-      override def height: Int   = root.height
-      override def close(): Unit = ()
-    given TerminalBackend = backend
-    if inputOnly then AnsiRenderer.renderInputOnly(root)
-    else AnsiRenderer.render(root)
-    out.toString
-
   test("moveTo generates correct ANSI escape sequence"):
     assert(AnsiRenderer.moveTo(XCoord(1), YCoord(1)) == "[1;1H")
     assert(AnsiRenderer.moveTo(XCoord(10), YCoord(5)) == "[5;10H")
@@ -87,7 +74,7 @@ class AnsiRendererSpec extends AnyFunSuite:
     AnsiRenderer.clear()
     assert(out.toString == ANSI.clearScreen)
 
-  test("render draws bordered boxes, styled text, and input cursor"):
+  test("buildFrame + diff draw bordered boxes, styled text, and input cursor"):
     val root = RootNode(
       width = 80,
       height = 24,
@@ -104,7 +91,7 @@ class AnsiRendererSpec extends AnyFunSuite:
       input = Some(InputNode(XCoord(1), YCoord(4), prompt = "ab", style = Style(fg = Color.Red), cursor = 1))
     )
 
-    val out = captureAnsiRendererOut(root)
+    val out = diffOut(root)
     assert(out.contains("┌"))
     assert(out.contains("└"))
     assert(!out.contains("╭"), "default chars should be sharp, not rounded")
@@ -112,7 +99,7 @@ class AnsiRendererSpec extends AnyFunSuite:
     val rounded = root.copy(children = root.children.collect { case b @ BoxNode(_, _, _, _, _, _, _) =>
       b.copy(chars = BorderChars.rounded)
     })
-    val outR = captureAnsiRendererOut(rounded)
+    val outR = diffOut(rounded)
     assert(outR.contains("╭"))
     assert(outR.contains("╯"))
     assert(!outR.contains("┌"), "rounded chars should not produce sharp corners")
@@ -127,7 +114,7 @@ class AnsiRendererSpec extends AnyFunSuite:
     assert(out.contains("[2K"))
     assert(out.contains(AnsiRenderer.moveTo(XCoord(2), YCoord(4))))
 
-  test("renderInputOnly clamps cursor to end, pads, and positions hardware cursor"):
+  test("buildFrame clamps the input cursor to the end and pads the input to its width"):
     val root = RootNode(
       width = 80,
       height = 24,
@@ -144,35 +131,13 @@ class AnsiRendererSpec extends AnyFunSuite:
       )
     )
 
-    val out = captureAnsiRendererOut(root, inputOnly = true)
-    assert(out.contains(AnsiRenderer.moveTo(XCoord(1), YCoord(5))))
-    assert(out.contains("[2K"))
-    assert(out.contains(" "))
-    assert(out.contains(AnsiRenderer.moveTo(XCoord(13), YCoord(5))))
+    val frame = AnsiRenderer.buildFrame(root)
+    val field = frame.cells(4).slice(9, 17)
+    assert(field.map(_.ch).mkString == "abc     ")
+    assert(field.forall(_.style == Style(fg = Color.Blue)))
+    assert(frame.cursor.contains(Coord(XCoord(13), YCoord(5))))
 
-  test("renderInputOnly keeps a fixed prompt prefix visible while horizontally scrolling"):
-    val root = RootNode(
-      width = 20,
-      height = 6,
-      children = Nil,
-      input = Some(
-        InputNode(
-          XCoord(2),
-          YCoord(5),
-          prompt = ">> abcdef",
-          style = Style(fg = Color.Green),
-          cursor = 9,
-          lineWidth = 6,
-          prefixLength = 3
-        )
-      )
-    )
-
-    val out = captureAnsiRendererOut(root, inputOnly = true)
-    assert(out.contains(">> def"))
-    assert(out.contains(AnsiRenderer.moveTo(XCoord(8), YCoord(5))))
-
-  test("renderInputOnly clips the input viewport to the remaining terminal width"):
+  test("buildFrame clips the input viewport to the remaining terminal width"):
     val root = RootNode(
       width = 12,
       height = 6,
@@ -189,9 +154,10 @@ class AnsiRendererSpec extends AnyFunSuite:
       )
     )
 
-    val out = captureAnsiRendererOut(root, inputOnly = true)
-    assert(out.contains("def"))
-    assert(out.contains(AnsiRenderer.moveTo(XCoord(12), YCoord(5))))
+    val frame = AnsiRenderer.buildFrame(root)
+    assert(frame.width == 12)
+    assert(frame.cells(4).map(_.ch).mkString == " " * 9 + "def")
+    assert(frame.cursor.contains(Coord(XCoord(12), YCoord(5))))
 
   test("buildFrame expands to fit rendered extents beyond declared root height"):
     val root = RootNode(
@@ -205,7 +171,7 @@ class AnsiRendererSpec extends AnyFunSuite:
     assert(frame.width >= 10)
     assert(frame.height >= 7)
 
-  test("buildFrame uses the same bounded prompt viewport as renderInputOnly"):
+  test("buildFrame keeps a fixed prompt prefix visible while horizontally scrolling"):
     val root = RootNode(
       width = 12,
       height = 4,
@@ -404,7 +370,7 @@ class AnsiRendererSpec extends AnyFunSuite:
       children = List(TextNode(XCoord(1), YCoord(1), List(Text("x", s)))),
       input = None
     )
-    AnsiRenderer.renderPatch(root, ColorDepth.Ansi8, extendedStyles)
+    AnsiRenderer.diff(None, AnsiRenderer.buildFrame(root), ColorDepth.Ansi8, extendedStyles).ansi
 
   test("italic, dim, reverse, blink, strikethrough emit their SGR codes when supported"):
     val out = styleSgr(
@@ -524,43 +490,30 @@ class AnsiRendererSpec extends AnyFunSuite:
     assert(frame.cells(0)(4).ch == ' ', "nothing rendered past the 4-cell budget")
     assert(frame.cursor.contains(Coord(XCoord(5), YCoord(1))), "hardware cursor lands one cell past the last glyph")
 
-  // ---- renderPatch / depth & extended overloads ----
+  // ---- diff / depth & extended overloads ----
 
-  test("renderPatch default overload uses Ansi8 depth and extended styles"):
+  test("diff default overload uses Ansi8 depth and extended styles"):
     val root = RootNode(
       width = 6,
       height = 1,
       children = List(TextNode(XCoord(1), YCoord(1), List(Text("hi", Style(fg = Color.Red))))),
       input = None
     )
-    val out = AnsiRenderer.renderPatch(root)
+    val out = diffOut(root)
     assert(out.contains("[31m"), s"red SGR missing: $out")
     assert(out.contains("hi"))
 
-  test("renderPatch (depth-only overload) honours the supplied depth"):
+  test("diff (depth-only overload) honours the supplied depth"):
     val root = RootNode(
       width = 6,
       height = 1,
       children = List(TextNode(XCoord(1), YCoord(1), List(Text("hi", Style(fg = Color.Rgb(10, 20, 30)))))),
       input = None
     )
-    val out = AnsiRenderer.renderPatch(root, ColorDepth.Truecolor)
+    val out = AnsiRenderer.diff(None, AnsiRenderer.buildFrame(root), ColorDepth.Truecolor).ansi
     assert(out.contains("[38;2;10;20;30m"), s"truecolor SGR missing: $out")
 
-  test("inputPatch returns just the input portion"):
-    val root = RootNode(
-      width = 20,
-      height = 5,
-      children = Nil,
-      input = Some(InputNode(XCoord(1), YCoord(2), "abc", Style(), cursor = 1))
-    )
-    val patch = AnsiRenderer.inputPatch(root)
-    assert(patch.contains("abc"))
-    // The patch must place the cursor; the AnsiRenderer.moveTo(...) form
-    // appears at least once.
-    assert(patch.contains("[2K"))
-
-  test("inputPatch with (depth, extendedStyles) overload honours both"):
+  test("diff with (depth, extendedStyles) overload honours both for the input"):
     val root = RootNode(
       width = 20,
       height = 5,
@@ -575,37 +528,14 @@ class AnsiRendererSpec extends AnyFunSuite:
         )
       )
     )
-    val truecolor  = AnsiRenderer.inputPatch(root, ColorDepth.Truecolor, extendedStyles = true)
-    val noExtended = AnsiRenderer.inputPatch(root, ColorDepth.Truecolor, extendedStyles = false)
+    val frame      = AnsiRenderer.buildFrame(root)
+    val truecolor  = AnsiRenderer.diff(None, frame, ColorDepth.Truecolor, extendedStyles = true).ansi
+    val noExtended = AnsiRenderer.diff(None, frame, ColorDepth.Truecolor, extendedStyles = false).ansi
     assert(truecolor.contains("[3m"), s"italic SGR missing: $truecolor")
     assert(!noExtended.contains("[3m"), s"italic SGR should be stripped: $noExtended")
     assert(truecolor.contains("[38;2;1;2;3m"))
 
-  test("inputPatch returns empty when there is no input and no overlay"):
-    val root = RootNode(width = 10, height = 1, children = Nil, input = None)
-    assert(AnsiRenderer.inputPatch(root).isEmpty)
-
   // ---- Overlays ----
-
-  test("renderPatch wipes overlay rectangle and draws overlay children"):
-    val overlay = Overlay(
-      width = 6,
-      height = 3,
-      children = List(TextNode(XCoord(1), YCoord(1), List(Text("over", Style())))),
-      position = OverlayPosition.TopLeft
-    )
-    val root = RootNode(
-      width = 20,
-      height = 6,
-      children = List(TextNode(XCoord(1), YCoord(1), List(Text("background", Style())))),
-      input = None,
-      overlays = List(overlay)
-    )
-    val out = AnsiRenderer.renderPatch(root)
-    assert(out.contains("over"), s"overlay text missing: $out")
-    // The overlay rectangle is wiped with spaces; the wipe write begins
-    // at the overlay's resolved coordinates.
-    assert(out.contains(AnsiRenderer.moveTo(XCoord(1), YCoord(1))))
 
   test("modal overlay suppresses base-view input but renders overlay input"):
     val overlay = Overlay(
@@ -623,51 +553,11 @@ class AnsiRendererSpec extends AnyFunSuite:
       input = Some(InputNode(XCoord(1), YCoord(5), "base", Style(), cursor = 4)),
       overlays = List(overlay)
     )
-    val out = AnsiRenderer.renderPatch(root)
+    val out = diffOut(root)
     assert(out.contains("modal"))
     assert(!out.contains("base"))
 
-  test("inputPatch with a modal overlay routes to the overlay's input"):
-    val overlay = Overlay(
-      width = 10,
-      height = 3,
-      children = Nil,
-      input = Some(InputNode(XCoord(2), YCoord(2), "modal", Style(), cursor = 5)),
-      position = OverlayPosition.TopLeft,
-      inputCapture = InputCapture.Modal
-    )
-    val root = RootNode(
-      width = 20,
-      height = 6,
-      children = Nil,
-      input = Some(InputNode(XCoord(1), YCoord(5), "base", Style(), cursor = 4)),
-      overlays = List(overlay)
-    )
-    val patch = AnsiRenderer.inputPatch(root)
-    assert(patch.contains("modal"))
-    assert(!patch.contains("base"))
-
   // ---- Layout in RootNode ----
-
-  test("renderPatch resolves a RootNode-level Layout into rendered nodes"):
-    import termflow.tui.ScreenPrelude.*
-    val layout = Layout.Column(
-      gap = 0,
-      children = List(
-        Layout.Elem(TextNode(1.x, 1.y, List(Text("alpha", Style())))),
-        Layout.Elem(TextNode(1.x, 1.y, List(Text("beta", Style()))))
-      )
-    )
-    val root = RootNode(
-      width = 20,
-      height = 4,
-      children = Nil,
-      input = None,
-      layout = Some(layout)
-    )
-    val out = AnsiRenderer.renderPatch(root)
-    assert(out.contains("alpha"))
-    assert(out.contains("beta"))
 
   test("buildFrame resolves a RootNode-level Layout into the cell grid"):
     import termflow.tui.ScreenPrelude.*
@@ -721,9 +611,6 @@ class AnsiRendererSpec extends AnyFunSuite:
       val hint = raw.map(_.toInt.toHexString).mkString(" ")
       assert(printedText(diffOut(textRoot(raw))) == expected, s"diff, text: $hint")
       assert(printedText(diffOut(inputRoot(raw))).trim == expected, s"diff, input: $hint")
-      assert(printedText(AnsiRenderer.renderPatch(textRoot(raw))) == expected, s"renderPatch, text: $hint")
-      assert(printedText(AnsiRenderer.renderPatch(inputRoot(raw))).trim == expected, s"renderPatch, input: $hint")
-      assert(printedText(AnsiRenderer.inputPatch(inputRoot(raw))).trim == expected, s"inputPatch: $hint")
     }
 
   test("control characters are absent from the frame's cells and take no column"):
@@ -732,10 +619,7 @@ class AnsiRendererSpec extends AnyFunSuite:
 
   test("zero-width characters still attach to the previous glyph"):
     val zwj = "\ud83d\udc68\u200d\ud83d\udcbb"
-    List("e\u0301", "\u2764\ufe0f", zwj).foreach { txt =>
-      assert(printedText(diffOut(textRoot(txt))) == txt)
-      assert(printedText(AnsiRenderer.renderPatch(textRoot(txt))) == txt)
-    }
+    List("e\u0301", "\u2764\ufe0f", zwj).foreach(txt => assert(printedText(diffOut(textRoot(txt))) == txt))
     // A dropped control character does not detach the mark that follows it.
     assert(printedText(diffOut(textRoot("e\u0007\u0301"))) == "e\u0301")
 
@@ -744,7 +628,6 @@ class AnsiRendererSpec extends AnyFunSuite:
     val box   = BoxNode(XCoord(1), YCoord(1), 3, 3, Nil, Style(border = true, fg = Color.Red), chars)
     val root  = RootNode(3, 3, List(box), None)
     assert(printedText(diffOut(root)) == " " * 8)
-    assert(printedText(AnsiRenderer.renderPatch(root)) == " " * 9)
 
     val cells = Array(
       Array(AnsiRenderer.RenderCell('\u001b', Style()), AnsiRenderer.RenderCell('x', Style(), 1, "x\u001b]0;t\u0007"))

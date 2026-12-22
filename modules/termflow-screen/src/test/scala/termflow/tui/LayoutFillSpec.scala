@@ -139,9 +139,6 @@ class LayoutFillSpec extends AnyFunSuite:
     val l        = Layout.row(gap = 0)(TextNode(1.x, 1.y, List(Text("LAYOUT", Style()))))
     val children = List(TextNode(1.x, 1.y, List(Text("BASE", Style()))))
     val root     = RootNode(20, 1, children = children, input = None, layout = Some(l))
-    val out      = AnsiRenderer.renderPatch(root)
-    val baseIdx  = out.indexOf("BASE")
-    val layIdx   = out.indexOf("LAYOUT")
-    assert(baseIdx >= 0 && layIdx >= 0)
-    assert(layIdx > baseIdx, "layout-resolved nodes must paint after children")
+    val row      = AnsiRenderer.buildFrame(root).cells(0).map(_.ch).mkString
+    assert(row.startsWith("LAYOUT"), s"layout-resolved nodes must paint over children: row='$row'")
   }

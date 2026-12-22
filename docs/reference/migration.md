@@ -1,14 +1,46 @@
 # Migration notes
 
-> **0.2.0 / 0.3.0 / 0.4.0 → 1.0 — no migration required.** TermFlow 1.0
-> is source-compatible with the 0.2.x / 0.3.x / 0.4.x line. Apps that
-> compiled and ran against any pre-1.0 release should compile and run
-> against 1.0 unchanged.
+Before 1.0, a minor release (`0.y.z` → `0.(y+1).0`) may include breaking
+changes. This page lists them, followed by the main additions since 0.2.0.
 
-The pre-1.0 cycle deliberately froze the public API surface; every
-landing in the 0.2.x → 1.0 window has been additive. The list below
-catalogues the user-visible additions you can opt into in a 1.0 app
-that was originally written against 0.2.0.
+## From 0.4.0 to 0.5.0
+
+### `AnsiRenderer` patch methods removed
+
+`AnsiRenderer.render`, `renderInputOnly`, `renderPatch` and `inputPatch`
+are gone. They were a second drawing path that the runtime did not use.
+Apps that run through `TuiRuntime` are not affected. If you called them
+directly, build a frame and diff it:
+
+```scala
+// Before
+val ansi = AnsiRenderer.renderPatch(root, depth, extendedStyles)
+
+// After
+val frame = AnsiRenderer.buildFrame(root)
+val ansi  = AnsiRenderer.diff(None, frame, depth, extendedStyles).ansi
+```
+
+`render(root)` also wrote the result to the terminal; do that with
+`terminal.write(ansi)`, taking `depth` and `extendedStyles` from
+`terminal.capabilities.colorDepth` and
+`terminal.capabilities.extendedStyles`. In place of `renderInputOnly` and
+`inputPatch`, keep the last frame and pass `Some(previousFrame)` instead
+of `None`: only the rows that changed are repainted.
+
+### `Ctrl+C` is a key, not a signal
+
+`Ctrl+C` now arrives as `InputKey.Ctrl('C')` and no longer raises SIGINT,
+so your app must handle it or the user can't quit with it. `Keymap.quit`
+and `Prompt.handleKey` already do. If you match keys yourself, add a case:
+
+```scala
+case KeyDecoder.InputKey.Ctrl('C') => Tui(model, Cmd.Exit)
+```
+
+`Ctrl+Z` and `Ctrl+\` are plain keys too, so they no longer suspend or
+kill the app. See the
+[clean-shutdown cookbook](../cookbook/clean-shutdown.md).
 
 ## What's new since 0.2.0
 
@@ -78,19 +110,11 @@ pins it to `frames(0)` when true; apps can read the flag for their
 own animation budgets. See the
 [accessibility guide](../guide/accessibility.md).
 
-## Post-1.0 — when MiMa lights up
+## How breaking changes are tracked
 
-Binary-compatibility enforcement (`sbt-mima-plugin`) is scheduled for
-the 1.0.x / 1.1 cycle, with `1.0.0` as the baseline. From the first
-post-1.0 release onwards this page will list:
+Breaking changes are recorded here by hand, with before / after code
+where it helps. Automated binary-compatibility checks (`sbt-mima-plugin`)
+are planned for after 1.0, with `1.0.0` as the baseline.
 
-- A summary of breaking changes from the most recent line.
-- The `mimaBinaryIssueFilters` rationale for any deliberately accepted
-  breaks.
-- Code-level before / after recipes for the most common patterns
-  affected.
-- Deprecation timelines for symbols slated for removal in the next
-  major release.
-
-Until then, the [release notes](https://github.com/llm4s/termflow/releases)
-remain the source of truth for additive changes.
+The [release notes](https://github.com/llm4s/termflow/releases) list
+everything else that changed in each release.

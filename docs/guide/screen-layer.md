@@ -46,8 +46,9 @@ final case class RootNode(
 )
 ```
 
-Every render produces a `RootNode`. `AnsiRenderer.render(prev, next)`
-diffs the two and emits the ANSI patch.
+Every render produces a `RootNode`. `AnsiRenderer.buildFrame(root)` draws
+it into a frame, and `AnsiRenderer.diff(prev, next)` emits the ANSI patch
+between two frames.
 
 A few invariants:
 

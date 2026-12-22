@@ -234,18 +234,6 @@ object AnsiRenderer:
   def clear()(using terminal: TerminalBackend): Unit =
     terminal.write(clearPatch)
 
-  def renderPatch(root: RootNode, depth: ColorDepth = ColorDepth.Ansi8): String =
-    renderPatch(root, depth, extendedStyles = true)
-
-  def renderPatch(root: RootNode, depth: ColorDepth, extendedStyles: Boolean): String =
-    val out = new StringBuilder
-    root.children.foreach(renderNode(_, out, depth, extendedStyles))
-    layoutChildren(root).foreach(renderNode(_, out, depth, extendedStyles))
-    if !hasModalOverlay(root) then root.input.foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    root.overlays.foreach(renderOverlay(_, root.width, root.height, out, depth, extendedStyles))
-    activeOverlayInput(root).foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    out.toString
-
   /**
    * Resolve `root.layout` (if any) using the frame's `(width, height)` as
    * the available size budget. The resolution starts at `(1, 1)` so layouts
@@ -262,103 +250,6 @@ object AnsiRenderer:
           availableHeight = math.max(0, root.height)
         )
       case None => Nil
-
-  def render(root: RootNode)(using terminal: TerminalBackend): Unit =
-    terminal.write(renderPatch(root, terminal.capabilities.colorDepth, terminal.capabilities.extendedStyles))
-
-  /** Re-render only the input, leaving existing children intact. */
-  def renderInputOnly(root: RootNode)(using terminal: TerminalBackend): Unit =
-    terminal.write(inputPatch(root, terminal.capabilities.colorDepth, terminal.capabilities.extendedStyles))
-
-  /** Build ANSI patch for input-only repaint. */
-  def inputPatch(root: RootNode, depth: ColorDepth = ColorDepth.Ansi8): String =
-    inputPatch(root, depth, extendedStyles = true)
-
-  def inputPatch(root: RootNode, depth: ColorDepth, extendedStyles: Boolean): String =
-    val out = new StringBuilder
-    if hasModalOverlay(root) then
-      activeOverlayInput(root).foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    else root.input.foreach(renderInput(_, root.width, out, depth, extendedStyles))
-    out.toString
-
-  /** True if any overlay in the root captures base-view input. */
-  private def hasModalOverlay(root: RootNode): Boolean =
-    root.overlays.exists(_.inputCapture == InputCapture.Modal)
-
-  /**
-   * Resolve which input the live cursor should follow:
-   *   - the topmost modal overlay's input, if any
-   *   - otherwise the topmost non-modal overlay's input, if any
-   *   - otherwise None
-   *
-   * Each overlay-owned input has its coordinates translated into root-frame
-   * absolutes by the time it is returned, so the existing input rendering
-   * code can consume it without overlay awareness.
-   */
-  private def activeOverlayInput(root: RootNode): Option[InputNode] =
-    val modal   = root.overlays.reverse.find(_.inputCapture == InputCapture.Modal)
-    val visible = modal.orElse(root.overlays.reverse.find(_.input.isDefined))
-    visible.flatMap(o => o.input.map(translateInput(o, root.width, root.height, _)))
-
-  private def translateInput(o: Overlay, rootWidth: Int, rootHeight: Int, in: InputNode): InputNode =
-    val (ox, oy) = OverlayPosition.resolve(o.position, o.width, o.height, rootWidth, rootHeight)
-    in.copy(x = in.x + (ox.value - 1), y = in.y + (oy.value - 1))
-
-  private def renderOverlay(
-    o: Overlay,
-    rootWidth: Int,
-    rootHeight: Int,
-    out: StringBuilder,
-    depth: ColorDepth,
-    extendedStyles: Boolean
-  ): Unit =
-    val (ox, oy) = OverlayPosition.resolve(o.position, o.width, o.height, rootWidth, rootHeight)
-    val dx       = ox.value - 1
-    val dy       = oy.value - 1
-    // Wipe the overlay rectangle with spaces so the dialog interior is
-    // opaque and panels behind don't bleed through.
-    val blankRow = " " * o.width
-    var row      = 0
-    while row < o.height do
-      out.append(moveTo(XCoord(ox.value), YCoord(oy.value + row))).append(blankRow)
-      row += 1
-    o.children.foreach(child => renderNode(Layout.translate(child, dx, dy), out, depth, extendedStyles))
-
-  private def renderNode(v: VNode, out: StringBuilder, depth: ColorDepth, extendedStyles: Boolean): Unit =
-    v match
-      case TextNode(x, y, l) =>
-        out.append(moveTo(x, y))
-        l.foreach { case Text(str, style) =>
-          out.append(styleToAnsi(style, depth, extendedStyles)).append(WCWidth.stripControls(str)).append(reset)
-        }
-
-      case BoxNode(x, y, w, h, children, style, chars) =>
-        if style.border then drawBorder(x, y, w, h, style.fg, chars, out, depth)
-        children.foreach(renderNode(_, out, depth, extendedStyles))
-
-      case _: InputNode => () // handled separately
-
-  private def drawBorder(
-    x: XCoord,
-    y: YCoord,
-    w: Int,
-    h: Int,
-    color: Color,
-    chars: BorderChars,
-    out: StringBuilder,
-    depth: ColorDepth
-  ): Unit =
-    def glyph(ch: Char) = RenderCell(ch, Style()).renderedGlyph
-    val inner           = math.max(0, w - 2)
-    val horizontal      = glyph(chars.horizontal) * inner
-    val v               = glyph(chars.vertical)
-    out
-      .append(moveTo(x, y))
-      .append(colorToAnsi(color, isBg = false, depth))
-      .append(s"${glyph(chars.topLeft)}$horizontal${glyph(chars.topRight)}")
-    (1 until (h - 1)).foreach(row => out.append(moveTo(x, y + row)).append(s"$v${" " * inner}$v"))
-    out.append(moveTo(x, y + (h - 1))).append(s"${glyph(chars.bottomLeft)}$horizontal${glyph(chars.bottomRight)}")
-    out.append(reset)
 
   private def visibleInput(inp: InputNode, rootWidth: Int): VisibleInput =
     val clampedCursor =
@@ -414,29 +305,6 @@ object AnsiRenderer:
       else width - 1
     val cursorIndex = math.max(0, math.min(cursorLimit, unclampedCursorColumn))
     VisibleInput(visibleText, cursorIndex, width)
-
-  private def renderInput(
-    inp: InputNode,
-    rootWidth: Int,
-    out: StringBuilder,
-    depth: ColorDepth,
-    extendedStyles: Boolean
-  ): Unit =
-    val visible = visibleInput(inp, rootWidth)
-
-    // Clear full terminal row from column 1, then position to input x.
-    // Some terminal emulators behave inconsistently when 2K is emitted away from column 1.
-    out.append(moveTo(XCoord(1), inp.y))
-    out.append("\u001b[2K")
-    out.append(moveTo(inp.x, inp.y))
-
-    val baseStyle = inp.style
-    val baseAnsi  = styleToAnsi(baseStyle, depth, extendedStyles)
-    // Draw the bounded single-line viewport only; never rely on terminal soft-wrap.
-    out.append(baseAnsi).append(WCWidth.stripControls(visible.text)).append(reset)
-
-    // Place the hardware cursor at the logical editing position.
-    out.append(moveTo(inp.x + visible.cursorIndex, inp.y))
 
   /** Build a full terminal frame from a root node for diff-based rendering. */
   def buildFrame(root: RootNode): RenderFrame =

@@ -132,20 +132,6 @@ class OverlaySpec extends AnyFunSuite:
     assert(painted == "HIGH", s"top-of-stack overlay should win, got $painted")
   }
 
-  test("renderPatch emits the overlay content after the base") {
-    val overlay = Overlay(
-      position = OverlayPosition.At(XCoord(2), YCoord(2)),
-      width = 4,
-      height = 1,
-      children = List(TextNode(XCoord(1), YCoord(1), List(Text("TOP!", Style(fg = Color.Red)))))
-    )
-    val out        = AnsiRenderer.renderPatch(baseRoot.copy(overlays = List(overlay)))
-    val baseIdx    = out.indexOf("base")
-    val overlayIdx = out.indexOf("TOP!")
-    assert(baseIdx >= 0 && overlayIdx >= 0)
-    assert(overlayIdx > baseIdx, "overlay text must come after base text in the render order")
-  }
-
   test("buildFrame: overlay rectangle wipes cells beneath it (no background leakage)") {
     // Base frame with a long line of `panel-content` across the middle row.
     val crowdedBase = RootNode(
@@ -171,26 +157,4 @@ class OverlaySpec extends AnyFunSuite:
 
     // Cells outside the overlay rectangle still hold the panel content.
     assert(rowText.charAt(0) == 'X' && rowText.charAt(15) == 'X', s"non-overlay cells should remain: '$rowText'")
-  }
-
-  test("renderPatch: overlay clears its rectangle before drawing children") {
-    val crowdedBase = RootNode(
-      width = 30,
-      height = 5,
-      children = List(TextNode(XCoord(1), YCoord(2), List(Text("LEAK-LEAK-LEAK-LEAK", Style())))),
-      input = None
-    )
-    val overlay = Overlay(
-      position = OverlayPosition.At(XCoord(5), YCoord(2)),
-      width = 10,
-      height = 1,
-      children = List(TextNode(XCoord(1), YCoord(1), List(Text("DLG", Style()))))
-    )
-    val out      = AnsiRenderer.renderPatch(crowdedBase.copy(overlays = List(overlay)))
-    val leakIdx  = out.indexOf("LEAK")
-    val blankIdx = out.indexOf("          ", leakIdx) // 10 spaces written by the wipe
-    val dlgIdx   = out.indexOf("DLG")
-    assert(leakIdx >= 0, "base text should still appear in patch")
-    assert(blankIdx > leakIdx, "wipe blanks must come after the base content")
-    assert(dlgIdx > blankIdx, "overlay glyphs must come after the wipe")
   }

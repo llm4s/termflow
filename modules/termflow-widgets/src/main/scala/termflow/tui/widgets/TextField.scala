@@ -224,7 +224,7 @@ object TextField:
    *
    * Visual rules:
    *   - **focused**: text in `theme.primary`, the cell at `cursor` painted
-   *     in inverse video (`bg = theme.primary, fg = theme.background`)
+   *     in inverse video (`theme.background` on `theme.primary`)
    *     so users can see where they're editing without needing the OS
    *     cursor. Placeholder is hidden on focus.
    *   - **unfocused**: text in `theme.foreground`. If buffer is empty and a
@@ -256,7 +256,7 @@ object TextField:
         width,
         at,
         base = Style(fg = theme.primary),
-        cursorStyle = Style(fg = theme.background, bg = theme.primary)
+        cursorStyle = theme.inverse
       )
     else
       // Placeholder text renders dimmed in the theme's secondary slot

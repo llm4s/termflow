@@ -251,7 +251,6 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(WCWidth.stringWidth(rowText) == 10, s"row width ${WCWidth.stringWidth(rowText)} for [$rowText]")
 
   test("cursor on a control character is drawn as a space and the row stays exactly width cells"):
-    val cursorStyle = Style(fg = summon[Theme].background, bg = summon[Theme].primary)
     for
       control <- List("\t", "\u0000", "\u001b", "\u0085")
       prefix  <- List("", "ab", "x" * 30)
@@ -260,7 +259,7 @@ class MultiLineInputSpec extends AnyFunSuite:
       val s = MultiLineInput.State(lines = Vector(prefix + control + suffix), cursorCol = prefix.length)
       MultiLineInput.render(s, width = 10, height = 1) match
         case List(TextNode(_, _, segments)) =>
-          assert(segments(1) == Text(" ", cursorStyle))
+          assert(segments(1) == Text(" ", summon[Theme].inverse))
           assert(WCWidth.stringWidth(segments.map(_.txt).mkString) == 10)
         case other => fail(s"expected one TextNode, got $other")
 

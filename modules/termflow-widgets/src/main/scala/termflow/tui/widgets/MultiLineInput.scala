@@ -269,7 +269,7 @@ object MultiLineInput:
     val viewEnd   = math.min(s.lines.size, viewBegin + height)
     val style     = Style(fg = theme.foreground, bg = theme.background)
 
-    val cursorStyle = Style(fg = theme.background, bg = theme.primary)
+    val cursorStyle = theme.inverse
     val rows = (viewBegin until viewEnd).toList.map { rowIdx =>
       val viewRow  = rowIdx - viewBegin
       val rowAt    = Coord(at.x, at.y + viewRow)

@@ -14,8 +14,13 @@ This page documents the levers TermFlow exposes today.
   mono. Apps don't need to branch on the terminal — pick a `Theme` and
   let the renderer downgrade.
 - The `NO_COLOR` environment variable is honoured: when set, the runtime
-  forces `Theme.mono`-equivalent rendering regardless of detected
-  capability.
+  sends no colours, whatever the terminal supports and whatever `Theme`
+  the app picked. Text attributes such as bold and reverse still apply.
+- The built-in widgets do not mark the cursor, the focus or the selection
+  by colour alone. Each also uses reverse video, bold or a glyph such as
+  `▸`, so they stay visible with `NO_COLOR` or `Theme.mono`. On terminals
+  without reverse video (`TERM=dumb`), an underline replaces it when there
+  is no colour. In your own widgets, do the same.
 
 ## Reduced motion
 

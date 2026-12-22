@@ -140,7 +140,7 @@ class SelectSpec extends AnyFunSuite:
     val s           = Select.State.of(roles)
     val v           = Select.view(s, lineWidth = 10, focused = true)
     val (_, styles) = render(v, 10, 1)
-    (0 until 10).foreach(c => assert(styles(0)(c).bg == Theme.dark.primary, s"header col $c expected inverse bg"))
+    (0 until 10).foreach(c => assert(styles(0)(c) == Theme.dark.inverse, s"header col $c expected inverse video"))
 
   test("closed render on empty Select shows (none)"):
     val s       = Select.State.empty[String]()

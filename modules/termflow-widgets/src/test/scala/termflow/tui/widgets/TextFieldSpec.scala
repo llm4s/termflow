@@ -242,8 +242,7 @@ class TextFieldSpec extends AnyFunSuite:
     assert(styles(0).fg == Theme.dark.primary)
     assert(styles(0).bg == Color.Default)
     // Cell 2 (cursor on space past end): inverse video.
-    assert(styles(2).fg == Theme.dark.background)
-    assert(styles(2).bg == Theme.dark.primary)
+    assert(styles(2) == Theme.dark.inverse)
     // Cells past cursor: normal style.
     assert(styles(3).bg == Color.Default)
 
@@ -253,8 +252,7 @@ class TextFieldSpec extends AnyFunSuite:
     val (cs, styles) = render(v, 4)
     assert(cs.mkString == "abc ")
     // Cursor is on 'b' — that cell should be inverse-video.
-    assert(styles(1).fg == Theme.dark.background)
-    assert(styles(1).bg == Theme.dark.primary)
+    assert(styles(1) == Theme.dark.inverse)
     // 'a' and 'c' are plain.
     assert(styles(0).bg == Color.Default)
     assert(styles(2).bg == Color.Default)
@@ -265,13 +263,13 @@ class TextFieldSpec extends AnyFunSuite:
     val (cs, styles) = render(v, 6)
     // Placeholder must not appear; field is blank with cursor at col 0.
     assert(cs.mkString == "      ")
-    assert(styles(0).bg == Theme.dark.primary) // cursor inverse-video on first cell
+    assert(styles(0) == Theme.dark.inverse) // cursor inverse-video on first cell
 
   /** Focused row split at the cursor: `(before, cursor cell, after)`. */
   private def focusedRow(buffer: String, cursor: Int, lineWidth: Int): (String, String, String) =
     TextField.view(TextField.State(buffer, cursor), lineWidth = lineWidth, focused = true) match
       case TextNode(_, _, List(before, cell, after)) =>
-        assert(cell.style == Style(fg = Theme.dark.background, bg = Theme.dark.primary))
+        assert(cell.style == Theme.dark.inverse)
         (before.txt, cell.txt, after.txt)
       case other => fail(s"expected three segments, got $other")
 
@@ -280,7 +278,7 @@ class TextFieldSpec extends AnyFunSuite:
     val v            = TextField.view(s, lineWidth = 4, focused = true)
     val (cs, styles) = render(v, 4)
     assert(cs.mkString == "fgh ")
-    assert(styles(3).bg == Theme.dark.primary)
+    assert(styles(3) == Theme.dark.inverse)
 
   test("focused render scrolls to a cursor in the middle of a long buffer"):
     assert(focusedRow("abcdefgh", 5, 4) == ("cde", "f", ""))

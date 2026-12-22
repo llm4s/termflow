@@ -159,7 +159,9 @@ object Color:
  * [[strikethrough]], [[blink]]) are gated by
  * [[Capabilities.extendedStyles]]: on terminals that don't claim support for
  * them, the renderer silently strips the SGR codes rather than emitting
- * sequences a primitive terminal would render literally. [[bold]] and
+ * sequences a primitive terminal would render literally. [[reverse]] falls
+ * back to swapped colours, or to an underline when there is no colour to
+ * swap, because it often marks a cursor or a selection. [[bold]] and
  * [[underline]] always emit — they are universally supported.
  *
  * @param fg Foreground colour. [[Color.Default]] leaves it unset.

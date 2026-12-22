@@ -85,7 +85,7 @@ final case class Capabilities(
   colorDepth:     ColorDepth, // Mono | Ansi8 | Ansi16 | Indexed256 | Truecolor
   unicode:        Boolean,
   mouse:          Boolean,
-  extendedStyles: Boolean = true,    // italic / dim / strike / blink
+  extendedStyles: Boolean = true,    // italic / dim / reverse / strike / blink
   bracketedPaste: Boolean = true,
   notifications:  NotificationKind = NotificationKind.BellOnly
 )

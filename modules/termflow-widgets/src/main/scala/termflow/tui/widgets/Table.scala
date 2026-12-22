@@ -209,7 +209,7 @@ object Table:
         val isSelected = state.selectable && idx == state.body.selected
         val showCursor = isSelected && focused
         val style =
-          if showCursor then Style(fg = theme.background, bg = theme.primary)
+          if showCursor then theme.inverse
           else Style(fg = theme.foreground)
         TextNode(at.x, rowY, List(Text(rendered, style)))
     }.toList

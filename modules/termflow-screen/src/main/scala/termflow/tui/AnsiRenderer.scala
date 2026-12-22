@@ -224,8 +224,12 @@ object AnsiRenderer:
       if s.blink then b.append("\u001b[5m")
       if s.reverse then b.append("\u001b[7m")
       if s.strikethrough then b.append("\u001b[9m")
-    b.append(colorToAnsi(s.fg, isBg = false, depth))
-    b.append(colorToAnsi(s.bg, isBg = true, depth))
+    // Without SGR 7, swap the colours here; with no colour to swap, underline.
+    val swap = s.reverse && !extendedStyles
+    val fg   = colorToAnsi(if swap then s.bg else s.fg, isBg = false, depth)
+    val bg   = colorToAnsi(if swap then s.fg else s.bg, isBg = true, depth)
+    if swap && bg.isEmpty && !s.underline then b.append("\u001b[4m")
+    b.append(fg).append(bg)
     b.toString
 
   def clearPatch: String =

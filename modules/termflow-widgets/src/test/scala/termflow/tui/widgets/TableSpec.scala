@@ -141,7 +141,7 @@ class TableSpec extends AnyFunSuite:
     val (_, styles) = render(v, Table.width(cols), Table.height(3))
     // Body row 1 (file row 3 = y=3): inverse bg.
     (0 until Table.width(cols)).foreach { c =>
-      assert(styles(3)(c).bg == Theme.dark.primary, s"body row 1 col $c expected inverse bg")
+      assert(styles(3)(c) == Theme.dark.inverse, s"body row 1 col $c expected inverse video")
     }
     // Body row 0 (file row 2) stays default.
     assert(styles(2)(0).bg == Color.Default)

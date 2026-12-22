@@ -165,7 +165,7 @@ object Select:
       else state.value.map(render).getOrElse("")
 
     val headerStyle =
-      if focused then Style(fg = theme.background, bg = theme.primary)
+      if focused then theme.inverse
       else Style(fg = theme.foreground)
 
     val headerContent = indicator + label

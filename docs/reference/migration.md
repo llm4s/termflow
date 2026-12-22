@@ -54,6 +54,59 @@ as no cells. It is now drawn as four spaces, and `WCWidth.stringWidth`,
 instead of none. `WCWidth.codePointWidth('\t')` is still `-1`. If you
 replaced tabs yourself before drawing, you no longer need to.
 
+### Control characters are not drawn
+
+The renderer now removes control characters from the text of nodes and
+inputs, so an escape sequence such as `\u001b[31m` inside a `Text` no longer
+reaches the terminal. Use `Style` for colours and attributes.
+
+### The cursor and selection use `reverse`
+
+The text cursor of `TextField` and `MultiLineInput`, the selected `Table`
+row and the focused `Select` header now have `reverse = true` with
+`fg = theme.primary` and `bg = theme.background`, so they also show without
+colour. A test that looks for `bg == theme.primary` on those cells should
+check `reverse` instead.
+
+### Text and inputs can measure wider
+
+- `Layout` counts the cursor cell of an `InputNode` without a `lineWidth`,
+  so it is one cell wider and the next node in a `Row` moves right.
+- A dialog whose width comes from its title is one column wider.
+- Widgets and dialogs measure text in cells, not characters, and `WCWidth`
+  counts more symbols and emoji as two cells, for example `✅`, `⭐` and `⚡`.
+
+### Custom backends: `onResize` has more than one listener
+
+The runtime now calls `TerminalBackend.onResize` itself, next to any
+`Sub.TerminalResize` in the app. A backend that overrides it should keep
+every listener, and the function it returns should remove only that one.
+
+### Two quick `Escape` presses are two keys
+
+They arrive as two `InputKey.Escape`, no longer as one `Escape` with Alt.
+`ESC ESC` before an arrow or another sequence key is that key with Alt.
+
+### `LogView` scroll direction
+
+`LogView` itself has not changed: `scrollOffset` 0 shows the newest rows and
+a larger offset shows older ones. The old cookbook recipes had it reversed,
+so if you copied one, start at 0 and subtract the result of
+`LogView.scrollDelta`. See the
+[streaming-output cookbook](../cookbook/streaming-output.md).
+
+### `FileHistoryStore` limits its file
+
+`load` now cuts a file with more than ten times `maxEntries` lines down to
+the last `maxEntries` (on POSIX file systems), so keep a copy if you need
+the full history. A line break inside an entry is stored as a space.
+
+### The framework log holds stack traces
+
+Exceptions from `update`, `view` and async commands are now logged with
+their stack trace. At start-up, a log above 5 MB is moved to `<name>.1`,
+replacing the earlier one.
+
 ## What's new since 0.2.0
 
 ### Recoverable error overlay

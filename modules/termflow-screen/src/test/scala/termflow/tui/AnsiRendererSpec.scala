@@ -202,6 +202,14 @@ class AnsiRendererSpec extends AnyFunSuite:
     assert(frame.cells(2)(6).ch == 'f')
     assert(frame.cursor.contains(Coord(XCoord(8), YCoord(3))))
 
+  /** The text of a 1-based row after drawing `prev` and then only the changes to `curr`. */
+  private def rowAfterDiff(prev: RootNode, curr: RootNode, row: Int): String =
+    val before   = AnsiRenderer.buildFrame(prev)
+    val terminal = new TerminalEmulator(before.width, before.height)
+    terminal.write(AnsiRenderer.renderDiff(None, before))
+    terminal.write(AnsiRenderer.renderDiff(Some(before), AnsiRenderer.buildFrame(curr)))
+    terminal.rowText(row)
+
   test("renderDiff clears removed trailing text"):
     val prev = RootNode(
       width = 10,
@@ -216,10 +224,7 @@ class AnsiRendererSpec extends AnyFunSuite:
       input = None
     )
 
-    val ansi = AnsiRenderer.renderDiff(Some(AnsiRenderer.buildFrame(prev)), AnsiRenderer.buildFrame(curr))
-    assert(ansi.contains(AnsiRenderer.moveTo(XCoord(1), YCoord(1))))
-    assert(ansi.contains("[2K"))
-    assert(ansi.contains("ab"))
+    assert(rowAfterDiff(prev, curr, row = 1) == "ab        ")
 
   test("renderDiff emits no output for identical frame"):
     val root = RootNode(
@@ -300,11 +305,7 @@ class AnsiRendererSpec extends AnyFunSuite:
       input = Some(InputNode(XCoord(1), YCoord(4), "[]> hi", Style(), cursor = 6))
     )
 
-    val ansi = AnsiRenderer.renderDiff(Some(AnsiRenderer.buildFrame(prev)), AnsiRenderer.buildFrame(curr))
-    assert(ansi.contains(AnsiRenderer.moveTo(XCoord(1), YCoord(4))))
-    assert(ansi.contains("[2K"))
-    assert(ansi.contains("[]>"))
-    assert(ansi.contains("hi"))
+    assert(rowAfterDiff(prev, curr, row = 4) == "[]> hi              ")
 
   test("renderDiff does not write past right edge for bordered box updates"):
     val prev = RootNode(

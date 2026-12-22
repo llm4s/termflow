@@ -795,7 +795,9 @@ class TuiRuntimeSpec extends AnyFunSuite:
     assert(backend.closed.get(), "terminal backend should be closed on shutdown")
     val printed = backend.out.toString
     assert(
-      printed.contains(ANSI.showCursor) && printed.contains(ANSI.exitAltBuffer),
+      printed.contains(ANSI.showCursor) && printed.contains(ANSI.enableAutoWrap) && printed.contains(
+        ANSI.exitAltBuffer
+      ),
       "terminal state should be restored on shutdown"
     )
 

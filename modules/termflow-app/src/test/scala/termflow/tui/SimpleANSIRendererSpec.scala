@@ -182,6 +182,8 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
               case 'K' if params == "2" =>
                 java.util.Arrays.fill(rows(cursor.y.value - 1), ' ')
                 cursor = Coord(XCoord(1), cursor.y)
+              case 'K' if params.isEmpty =>
+                java.util.Arrays.fill(rows(cursor.y.value - 1), cursor.x.value - 1, width, ' ')
               case 'm' =>
                 ()
               case _ =>
@@ -239,7 +241,7 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
     assert(!secondOut.contains(ANSI.clearScreen))
     assert(!secondOut.contains(ANSI.homeCursor))
 
-  test("SimpleANSIRenderer falls back to a full repaint when many rows change"):
+  test("SimpleANSIRenderer clears the screen for the first frame and a requested repaint, not when many rows change"):
     val renderer = SimpleANSIRenderer()
     val first = RootNode(
       width = 20,
@@ -254,10 +256,13 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
       input = None
     )
 
-    captureRendererOut(renderer, first)
+    val clear = ANSI.clearScreen + ANSI.homeCursor
+    assert(captureRendererOut(renderer, first).startsWith(clear))
     val secondOut = captureRendererOut(renderer, second)
-    assert(secondOut.contains(ANSI.clearScreen))
-    assert(secondOut.contains(ANSI.homeCursor))
+    assert(secondOut.contains("changed-6"))
+    assert(!secondOut.contains(ANSI.clearScreen))
+    renderer.requestRepaint()
+    assert(captureRendererOut(renderer, second).startsWith(clear))
 
   // ---- clipping to the terminal ----
 

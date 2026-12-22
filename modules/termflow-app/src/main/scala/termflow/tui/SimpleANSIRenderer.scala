@@ -7,8 +7,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * frame painting against a [[TerminalBackend]].
  *
  * Holds the previous [[AnsiRenderer.RenderFrame]] in private state and
- * decides per call whether to emit a diff or a full repaint, threading
- * the result through the supplied [[RenderMetrics]].
+ * emits a diff against it, threading the result through the supplied
+ * [[RenderMetrics]]. The first frame, a frame of another size and a
+ * requested repaint clear the screen and draw everything.
  *
  * When the runtime supplies a non-empty `err`, the renderer overlays a
  * red, bold banner across the top row of the frame *before* diffing, so
@@ -26,7 +27,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 final case class SimpleANSIRenderer() extends TuiRenderer:
   private var lastFrame: Option[AnsiRenderer.RenderFrame] = None
-  private val FullRepaintRowThreshold                     = 6
   private val repaintRequested                            = new AtomicBoolean(false)
 
   override private[tui] def requestRepaint(): Unit = repaintRequested.set(true)
@@ -43,20 +43,17 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
     val currentFrame = err match
       case Some(e) => SimpleANSIRenderer.overlayErrorBanner(baseFrame, e)
       case None    => baseFrame
-    val resized = repaint ||
-      lastFrame.exists(prev => prev.width != currentFrame.width || prev.height != currentFrame.height)
-    val depth = terminal.capabilities.colorDepth
-    val ext   = terminal.capabilities.extendedStyles
-    val initialDiff =
-      if resized then AnsiRenderer.diff(None, currentFrame, depth, ext)
-      else AnsiRenderer.diff(lastFrame, currentFrame, depth, ext)
-    val shouldFullRepaint =
-      resized || initialDiff.changedRows >= math.min(currentFrame.height, FullRepaintRowThreshold)
-    val diffResult =
-      if shouldFullRepaint then AnsiRenderer.diff(None, currentFrame, depth, ext)
-      else initialDiff
+    // Clearing the screen can flicker, so only do it when what is on it is unknown.
+    val previous =
+      lastFrame.filter(p => !repaint && p.width == currentFrame.width && p.height == currentFrame.height)
+    val diffResult = AnsiRenderer.diff(
+      previous,
+      currentFrame,
+      terminal.capabilities.colorDepth,
+      terminal.capabilities.extendedStyles
+    )
     val ansi =
-      if shouldFullRepaint then ANSI.clearScreen + ANSI.homeCursor + diffResult.ansi
+      if previous.isEmpty then ANSI.clearScreen + ANSI.homeCursor + diffResult.ansi
       else diffResult.ansi
     if ansi.nonEmpty then
       terminal.write(ansi)

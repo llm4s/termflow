@@ -40,11 +40,9 @@ class NotificationEscapesSpec extends AnyFunSuite:
     assert(seq == s"${ESC}]9;ping${BEL}")
   }
 
-  test("notifyFor Kitty uses OSC 99 with title metadata and ST terminator") {
-    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "Build", "done").get
-    assert(seq.startsWith(s"${ESC}]99;"))
-    assert(seq.contains("p=title;Build"))
-    assert(seq.endsWith(ST))
+  test("notifyFor Kitty sends the title, then the body to complete the notification") {
+    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "Build", "done", "n1").get
+    assert(seq == s"${ESC}]99;i=n1:d=0:p=title;Build${ST}${ESC}]99;i=n1:d=1:p=body;done${ST}")
   }
 
   test("notifyFor Vte uses OSC 777;notify;title;body BEL") {
@@ -70,19 +68,34 @@ class NotificationEscapesSpec extends AnyFunSuite:
     assert(seq == s"${ESC}]9;Build${BEL}")
   }
 
-  test("notifyFor Kitty uses just the body when title is empty") {
-    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "", "ping").get
-    // Empty metadata before the second `;`, body in the payload slot.
-    assert(seq == s"${ESC}]99;;ping${ST}")
+  test("notifyFor Kitty sends one complete body message when title is empty") {
+    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "", "ping", "n1").get
+    assert(seq == s"${ESC}]99;i=n1:d=1:p=body;ping${ST}")
   }
 
-  test("notifyFor Kitty uses the title as the payload when body is empty") {
-    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "Build", "").get
-    assert(seq.contains("p=title;Build"))
-    assert(seq.endsWith(ST))
-    // Metadata carries `p=title;Build`, then a final `;` separates payload —
-    // which is the title again because body was empty.
-    assert(seq.endsWith(s";Build$ST"))
+  test("notifyFor Kitty sends one complete title message when body is empty") {
+    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "Build", "", "n1").get
+    assert(seq == s"${ESC}]99;i=n1:d=1:p=title;Build${ST}")
+  }
+
+  test("notifyFor Kitty sends one complete empty message when title and body are empty") {
+    val seq = NotificationEscapes.notifyFor(NotificationKind.Kitty, "", "", "n1").get
+    assert(seq == s"${ESC}]99;i=n1:d=1:p=title;${ST}")
+  }
+
+  test("notifyFor Kitty splits payloads over 2048 bytes without breaking a character") {
+    val emoji = "\ud83d\ude00"
+    val seq   = NotificationEscapes.notifyFor(NotificationKind.Kitty, "Build", emoji * 513, "n1").get
+    assert(
+      seq == s"${ESC}]99;i=n1:d=0:p=title;Build${ST}" +
+        s"${ESC}]99;i=n1:d=0:p=body;${emoji * 512}${ST}" +
+        s"${ESC}]99;i=n1:d=1:p=body;$emoji${ST}"
+    )
+  }
+
+  test("notifyFor Kitty uses a new id per call so notifications do not replace each other") {
+    def send() = NotificationEscapes.notifyFor(NotificationKind.Kitty, "Build", "done").get
+    assert(send() != send())
   }
 
   test("sanitize strips C1 controls, including the one-byte string terminator") {

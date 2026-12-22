@@ -51,7 +51,7 @@ from the detected `Capabilities.notifications`.
 | Terminal | Detection | Sequence |
 |---|---|---|
 | iTerm2 | `TERM_PROGRAM=iTerm.app` | `OSC 9 ; <message> BEL` and `OSC 1337 ; RequestAttention=yes BEL` |
-| kitty | `KITTY_WINDOW_ID` set or `TERM=xterm-kitty` | `OSC 99 ; <metadata> ; <body> ST` |
+| kitty | `KITTY_WINDOW_ID` set or `TERM=xterm-kitty` | `OSC 99 ; i=<id>:d=0:p=title ; <title> ST` then `OSC 99 ; i=<id>:d=1:p=body ; <body> ST` |
 | GNOME Terminal / Tilix / xfce4-terminal | `VTE_VERSION` set | `OSC 777 ; notify ; <title> ; <body> BEL` |
 | Anything else (xterm, Alacritty, WezTerm, …) | TERM looks like a real terminal | `BEL` (`\x07`) |
 | `dumb` / unset `TERM` | — | nothing (`Disabled`) |

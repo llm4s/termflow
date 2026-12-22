@@ -17,7 +17,9 @@ object UnicodeDemoApp:
 
   def main(args: Array[String]): Unit =
     val _ = args
-    TuiRuntime.run(App)
+    // Nothing here is clickable, so leave the mouse to the terminal: a plain drag selects text.
+    val config = TermFlowConfig.load().get.copy(mouse = MouseConfig(enabled = false))
+    TuiRuntime.run(App, SimpleANSIRenderer(), new JLineTerminalBackend(), config)
 
   final case class Model(
     width: Int,

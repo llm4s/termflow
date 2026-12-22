@@ -95,6 +95,8 @@ def update(m: Model, msg: Msg, ctx: RuntimeCtx[Msg]): Tui[Model, Msg] =
 - **`Layout.zone(id, vnode)`** is shorthand for
   `Layout.Zone(id, Layout.Elem(vnode))` when you want to tag a single
   vnode without wrapping it in a layout.
+- **Offer a keyboard route too.** Users can turn the mouse off to select
+  text; see [Turning the mouse off](../guide/terminal-layer.md#turning-the-mouse-off).
 - **No `Zone` for keyboard.** Hit-test is mouse-only. Focus
   navigation routes through `FocusManager`, which uses `FocusId`.
   The two are deliberately separate concerns.

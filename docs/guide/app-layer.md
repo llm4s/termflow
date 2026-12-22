@@ -150,7 +150,7 @@ Use it to:
 - register subscriptions
 - publish commands directly (rare — usually you return a `Cmd` from
   `update`)
-- access `config` (logging, telemetry)
+- access `config` (logging, metrics, reduced motion, mouse)
 
 ## TuiRuntime.run
 
@@ -159,15 +159,16 @@ TuiRuntime.run(app: TuiApp[Model, Msg])  // simplest form
 
 TuiRuntime.run(
   app:             TuiApp[Model, Msg],
-  renderer:        Option[TuiRenderer]    = None,
-  terminalBackend: Option[TerminalBackend] = None,
-  config:          Option[TermFlowConfig] = None
+  renderer:        TuiRenderer,      // SimpleANSIRenderer() by default
+  terminalBackend: TerminalBackend,  // new JLineTerminalBackend() by default
+  config:          TermFlowConfig    // without it, loaded from application.conf and the environment
 ): Unit
 ```
 
 The driver does, in order:
 
-1. Open the terminal (alternate buffer, hide cursor, raw mode).
+1. Open the terminal (alternate buffer, raw mode, and mouse input unless it is
+   [turned off](terminal-layer.md#turning-the-mouse-off)).
 2. Set up the `CmdBus` queue.
 3. Run `init`.
 4. Loop: drain the bus, run `update` per message, run `view`,

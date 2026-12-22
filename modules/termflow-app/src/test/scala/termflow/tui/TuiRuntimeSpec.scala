@@ -457,7 +457,7 @@ class TuiRuntimeSpec extends AnyFunSuite:
     assert(printed.contains(ANSI.enableBracketedPaste))
     assert(printed.contains(ANSI.disableBracketedPaste))
 
-  test("runtime enables and disables mouse mode when the backend supports it"):
+  test("runtime enables and disables mouse mode when the backend supports it and config allows it"):
     final class StopRuntime extends RuntimeException("stop-runtime")
 
     final class MouseCapableBackend extends TerminalBackend:
@@ -491,6 +491,11 @@ class TuiRuntimeSpec extends AnyFunSuite:
     val printed = backend.out.toString
     assert(printed.contains(ANSI.enableMouse))
     assert(printed.contains(ANSI.disableMouse))
+
+    val mouseOff = new MouseCapableBackend
+    intercept[StopRuntime]:
+      TuiRuntime.run(App, renderer, mouseOff, TestConfig.copy(mouse = MouseConfig(enabled = false)))
+    assert(!mouseOff.out.toString.contains(ANSI.enableMouse))
 
   test("runtime omits bracketed-paste setup when backend does not support it"):
     final class StopRuntime extends RuntimeException("stop-runtime")

@@ -50,7 +50,8 @@ object LogPath:
 final case class TermFlowConfig(
   logging: LoggingConfig,
   metrics: MetricsConfig,
-  accessibility: AccessibilityConfig = AccessibilityConfig(reducedMotion = false)
+  accessibility: AccessibilityConfig = AccessibilityConfig(reducedMotion = false),
+  mouse: MouseConfig = MouseConfig(enabled = true)
 )
 
 object TermFlowConfig:
@@ -72,11 +73,23 @@ final case class MetricsConfig(enabled: Boolean)
  */
 final case class AccessibilityConfig(reducedMotion: Boolean)
 
+/**
+ * Mouse input.
+ *
+ * @param enabled When `true`, a terminal that supports it sends clicks, drags
+ *                and the wheel to the app as `InputKey.Mouse`. When `false` the
+ *                terminal keeps the mouse, so the user can select text with a
+ *                plain drag. Overridden by the `TERMFLOW_MOUSE` env var;
+ *                default `true`.
+ */
+final case class MouseConfig(enabled: Boolean)
+
 private[tui] object TermFlowConfigLoader:
   final private case class RawTermFlowConfig(
     logging: RawLoggingConfig,
     metrics: RawMetricsConfig,
-    accessibility: Option[RawAccessibilityConfig] = None
+    accessibility: Option[RawAccessibilityConfig] = None,
+    mouse: Option[RawMouseConfig] = None
   ) derives ConfigReader
 
   final private case class RawLoggingConfig(path: Path) derives ConfigReader
@@ -91,6 +104,11 @@ private[tui] object TermFlowConfigLoader:
     envOverride: Option[String] = None
   ) derives ConfigReader
 
+  final private case class RawMouseConfig(
+    enabled: Boolean,
+    envOverride: Option[String] = None
+  ) derives ConfigReader
+
   def load(): Try[TermFlowConfig] =
     loadFrom(ConfigSource.default.at("termflow"))
 
@@ -100,14 +118,16 @@ private[tui] object TermFlowConfigLoader:
       .fold(
         failures => scala.util.Failure(IllegalStateException(failures.prettyPrint())),
         raw =>
-          val a11y = raw.accessibility.getOrElse(RawAccessibilityConfig())
+          val a11y  = raw.accessibility.getOrElse(RawAccessibilityConfig())
+          val mouse = raw.mouse.getOrElse(RawMouseConfig(enabled = true))
           scala.util.Success(
             TermFlowConfig(
               logging = LoggingConfig(path = LogPath(raw.logging.path)),
               metrics = MetricsConfig(enabled = resolveBool(raw.metrics.envOverride, raw.metrics.enabled)),
               accessibility = AccessibilityConfig(
                 reducedMotion = resolveBool(a11y.envOverride, a11y.reducedMotion)
-              )
+              ),
+              mouse = MouseConfig(enabled = resolveBool(mouse.envOverride, mouse.enabled))
             )
           )
       )

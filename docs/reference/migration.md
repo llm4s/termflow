@@ -39,10 +39,10 @@ Emoji and other characters outside the BMP arrive as one
 `Prompt` insert them. If you handle keys yourself, add a case, and use
 `Character.toChars(codePoint)` to get the text.
 
-### `RenderCell` and `TermFlowConfig` have a new field
+### `RenderCell` and `TermFlowConfig` have new fields
 
-`RenderCell` gained `glyph` and `TermFlowConfig` gained `accessibility`.
-Both have defaults, so only patterns such as `RenderCell(ch, style, width)`
+`RenderCell` gained `glyph`, and `TermFlowConfig` gained `accessibility` and
+`mouse`. All have defaults, so only patterns such as `RenderCell(ch, style, width)`
 need changing. `ch` holds just the first UTF-16 unit of an emoji: read
 `cell.renderedGlyph` for the full text of a cell.
 
@@ -248,6 +248,13 @@ animation. `Spinner` accepts a `reducedMotion: Boolean` parameter that
 pins it to `frames(0)` when true; apps can read the flag for their
 own animation budgets. See the
 [accessibility guide](../guide/accessibility.md).
+
+### Mouse setting
+
+`termflow.mouse.enabled = false`, or `TERMFLOW_MOUSE=0`, leaves the mouse to
+the terminal, so users can select text with a plain drag. The default is
+unchanged. See the
+[terminal guide](../guide/terminal-layer.md#turning-the-mouse-off).
 
 ### Clock and virtual time
 

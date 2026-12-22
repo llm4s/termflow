@@ -153,6 +153,12 @@ class WizardAppSpec extends AnyFunSuite:
     assert(d.model.name.buffer == "q")
   }
 
+  test("Ctrl+C quits even inside a TextField") {
+    val d = driver
+    d.send(WizardApp.Msg.Key(InputKey.Ctrl('C')))
+    assert(d.exited)
+  }
+
   // ---- helpers -------------------------------------------------------------
 
   private def typeText(d: TuiTestDriver[WizardApp.Model, WizardApp.Msg], s: String): Unit =

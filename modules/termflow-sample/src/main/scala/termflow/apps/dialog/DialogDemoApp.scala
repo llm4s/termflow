@@ -63,11 +63,12 @@ object DialogDemoApp:
           m.dialog match
             case Dialog.ConfirmReset(yes) => m.copy(dialog = Dialog.ConfirmReset(!yes)).tui
             case Dialog.None              => m.tui
-        case ConfirmYes  => m.copy(count = 0, dialog = Dialog.None).tui
-        case ConfirmNo   => m.copy(dialog = Dialog.None).tui
-        case Quit        => Tui(m, Cmd.Exit)
-        case KeyError(_) => m.tui
-        case Key(k)      => Tui(m, dispatch(m, k))
+        case ConfirmYes                         => m.copy(count = 0, dialog = Dialog.None).tui
+        case ConfirmNo                          => m.copy(dialog = Dialog.None).tui
+        case Quit                               => Tui(m, Cmd.Exit)
+        case KeyError(_)                        => m.tui
+        case Key(KeyDecoder.InputKey.Ctrl('C')) => Tui(m, Cmd.Exit)
+        case Key(k)                             => Tui(m, dispatch(m, k))
 
     /**
      * Key dispatch is gated on whether a dialog is open. This is the

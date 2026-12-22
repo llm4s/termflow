@@ -45,7 +45,7 @@ Every off-main-thread component talks to the runtime by publishing to
 | Thread | Lifetime | Role |
 |---|---|---|
 | **runtime thread** | `TuiRuntime.run(app)` start → `Cmd.Exit` (or shutdown hook) | Executes `update`, `view`, and renders. Single-threaded. |
-| **InputKey producer** | Lazy: started by the first `RuntimeCtx.registerSub` of a `Sub.InputKey` | Reads keystrokes off the `TerminalBackend.reader` and publishes `Cmd.GCmd` per parsed key. |
+| **InputKey producer** | Lazy: started by the first `RuntimeCtx.registerSub` of a `Sub.InputKey` | Reads keystrokes off the `TerminalBackend.reader` and publishes `Cmd.GCmd` per parsed key. `Ctrl+C` is one of those keys, not a signal: the app must handle `Ctrl('C')`. |
 | **Sub.Every scheduler** | Lazy: per-`Sub.Every`, started on `registerSub` | A `ScheduledExecutorService` ticks at the configured period and publishes a `Cmd.GCmd` per tick. |
 | **FCmd Future executor** | Per `Cmd.FCmd` — uses `ExecutionContext.global` by default | Runs the user's `Future` body off the runtime thread; the continuation publishes a result `Cmd` back. |
 | **Resize listener** | Lazy on `Sub.TerminalResize` | JLine's SIGWINCH callback runs on its own thread; the listener publishes a `Cmd.GCmd` per resize. |

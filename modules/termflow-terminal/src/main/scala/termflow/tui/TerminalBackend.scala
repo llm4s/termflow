@@ -1,5 +1,6 @@
 package termflow.tui
 
+import org.jline.terminal.Attributes.LocalFlag
 import org.jline.terminal.Terminal
 import org.jline.terminal.TerminalBuilder
 
@@ -78,7 +79,12 @@ trait TerminalBackend extends TerminalInfo:
    */
   def onResize(listener: () => Unit): Option[() => Unit] = None
 
-/** Default JLine-backed terminal implementation. */
+/**
+ * Default JLine-backed terminal implementation.
+ *
+ * `Ctrl+C`, `Ctrl+Z` and `Ctrl+\` arrive through [[reader]] as ordinary keys
+ * rather than raising signals, so the app must handle `Ctrl('C')` itself.
+ */
 final class JLineTerminalBackend extends TerminalBackend:
   private val terminal: Terminal =
     TerminalBuilder
@@ -88,7 +94,10 @@ final class JLineTerminalBackend extends TerminalBackend:
       .build()
 
   // Enter raw mode once; Sub / ConsoleKeyPressSource will read from this input stream.
-  terminal.enterRawMode()
+  JLineTerminalBackend.enterRawMode(terminal)
+
+  // JLine's default SIGINT action kills the JVM without running shutdown hooks.
+  terminal.handle(Terminal.Signal.INT, _ => sys.exit(130))
 
   private val input = terminal.input()
 
@@ -123,3 +132,12 @@ final class JLineTerminalBackend extends TerminalBackend:
 
   override def close(): Unit =
     terminal.close()
+
+private[tui] object JLineTerminalBackend:
+
+  /** JLine's raw mode leaves ISIG on, which would turn `Ctrl+C` into SIGINT instead of a key. */
+  def enterRawMode(terminal: Terminal): Unit =
+    terminal.enterRawMode()
+    val attributes = terminal.getAttributes
+    attributes.setLocalFlag(LocalFlag.ISIG, false)
+    terminal.setAttributes(attributes)

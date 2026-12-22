@@ -44,6 +44,7 @@ object UnicodeDemoApp:
       msg match
         case KeyPressed(KeyDecoder.InputKey.CharKey('q')) => Tui(m, Cmd.Exit)
         case KeyPressed(KeyDecoder.InputKey.Escape)       => Tui(m, Cmd.Exit)
+        case KeyPressed(KeyDecoder.InputKey.Ctrl('C'))    => Tui(m, Cmd.Exit)
         case KeyPressed(_)                                => m.tui
         case KeyError(_)                                  => m.tui
 

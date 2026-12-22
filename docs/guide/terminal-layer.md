@@ -44,7 +44,9 @@ trait TerminalBackend extends TerminalInfo:
 The default implementation is `JLineTerminalBackend`, backed by
 [JLine](https://github.com/jline/jline3). It honours SIGWINCH, so
 `onResize` fires the moment the user resizes their window — no
-polling.
+polling. It also turns terminal signal keys off, so `Ctrl+C`, `Ctrl+Z`
+and `Ctrl+\` reach your code as `Ctrl('C')`, `Ctrl('Z')` and `Unknown("28")`.
+Handle `Ctrl('C')` yourself, or the user can't quit with it.
 
 > File: `modules/termflow-terminal/src/main/scala/termflow/tui/TerminalBackend.scala`.
 

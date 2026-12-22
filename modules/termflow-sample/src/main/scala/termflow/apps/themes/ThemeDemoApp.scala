@@ -59,6 +59,7 @@ object ThemeDemoApp:
             case CharKey('q') => Tui(m, Cmd.GCmd(Quit))
             case CharKey('Q') => Tui(m, Cmd.GCmd(Quit))
             case Escape       => Tui(m, Cmd.GCmd(Quit))
+            case Ctrl('C')    => Tui(m, Cmd.GCmd(Quit))
             case _            => m.tui
 
     override def view(m: Model): RootNode =

@@ -673,9 +673,10 @@ object Stage1ShowcaseApp:
           )
         case TestAttention =>
           Tui(m.copy(attentionCount = m.attentionCount + 1), Cmd.RequestAttention)
-        case Quit        => Tui(m, Cmd.Exit)
-        case KeyError(_) => m.tui
-        case Key(k)      =>
+        case Quit                               => Tui(m, Cmd.Exit)
+        case KeyError(_)                        => m.tui
+        case Key(KeyDecoder.InputKey.Ctrl('C')) => Tui(m, Cmd.Exit)
+        case Key(k)                             =>
           // Dialog.TextInput edits its prompt state through Prompt.handleKey
           // before dispatch. Other dialogs / the base view route through dispatch.
           val formatted = formatEvent(k)
@@ -775,7 +776,7 @@ object Stage1ShowcaseApp:
       // showcase's normal `1..9` tab-switch is unavailable. Esc is the
       // dedicated leave-the-editor key — it switches back to the
       // Showcase tab so the user has a keyboard-only path out. Ctrl+C
-      // still closes the app at the runtime level.
+      // still closes the app: `update` handles it on every tab.
       k match
         case Mouse(ev) => Tui(m, tabBarMouseDispatch(ev))
         case Escape    => Tui(m, Cmd.GCmd(SelectTab(ShowcaseTabIdx)))

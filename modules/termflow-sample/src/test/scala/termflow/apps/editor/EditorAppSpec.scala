@@ -145,7 +145,7 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(!d.exited)
     assert(d.model.dialog.exists(_.isInstanceOf[EditorApp.Dialog.ConfirmQuit]))
 
-  test("ConfirmQuit dialog: Tab flips focus, Enter on Yes commits and closes the dialog"):
+  test("ConfirmQuit dialog: Tab flips focus, Enter on Yes closes the dialog and quits"):
     val d = TuiTestDriver(EditorApp.App, width = 80, height = 24)
     d.init()
     d.send(EditorApp.Msg.KeyPressed(KeySim.char('x')))
@@ -155,6 +155,7 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     d.send(EditorApp.Msg.KeyPressed(KeySim.Enter))
     assert(d.model.dialog.isEmpty)
     assert(d.model.status == "quit")
+    assert(d.exited)
 
   // ---- Menu integration --------------------------------------------------
 

@@ -114,9 +114,10 @@ object FileDialogDemoApp:
         case ShowError(message) =>
           m.copy(lastPick = Some(s"error: $message"), dialog = Dialog.None).tui
 
-        case Quit        => Tui(m, Cmd.Exit)
-        case KeyError(_) => m.tui
-        case Key(k)      => Tui(m, dispatch(m, k))
+        case Quit                               => Tui(m, Cmd.Exit)
+        case KeyError(_)                        => m.tui
+        case Key(KeyDecoder.InputKey.Ctrl('C')) => Tui(m, Cmd.Exit)
+        case Key(k)                             => Tui(m, dispatch(m, k))
 
     private def openDialog(m: Model, mode: Mode, path: Path): Tui[Model, Msg] =
       Dialogs.listEntries(path) match

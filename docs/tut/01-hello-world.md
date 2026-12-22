@@ -112,6 +112,9 @@ def update(m: Model, msg: Msg, ctx: RuntimeCtx[Msg]): Tui[Model, Msg] =
     case Msg.Quit                                         => Tui(m, Cmd.Exit)
 ```
 
+`Ctrl-C` arrives as an ordinary key, not as a signal. The runtime does
+not quit for you, so every app needs a case like the one above.
+
 `Cmd.Exit` tells the runtime to break out of the loop, cancel
 subscriptions, restore the terminal, and return.
 
@@ -178,7 +181,7 @@ You should see `Hello, TermFlow!` near the top-left of the window. Press
 > If the terminal looks corrupted after exit, run `reset` — that's a
 > sign the app crashed before `Cmd.Exit` could restore the terminal
 > state. Wrapping `TuiRuntime.run` is rarely necessary; the runtime has
-> a shutdown hook that handles SIGINT gracefully.
+> a shutdown hook that also restores the terminal on `kill`.
 
 ## Full source
 

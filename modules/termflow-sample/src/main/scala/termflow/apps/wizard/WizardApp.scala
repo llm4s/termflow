@@ -279,6 +279,7 @@ object WizardApp:
         case Key(k) =>
           import KeyDecoder.InputKey.*
           val quitKey = k match
+            case Ctrl('C')                            => true
             case CharKey('q') | CharKey('Q') | Escape => !m.isFocusedTextField
             case _                                    => false
           if quitKey then Tui(m, Cmd.Exit)

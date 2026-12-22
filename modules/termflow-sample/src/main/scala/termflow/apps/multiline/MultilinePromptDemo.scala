@@ -12,7 +12,7 @@ import termflow.tui.widgets
  * Key bindings:
  *   - Type anything, Enter inserts a newline
  *   - Ctrl+D submits the message
- *   - ESC quits
+ *   - ESC / Ctrl+C quits
  */
 object MultilinePromptDemo:
 
@@ -69,7 +69,7 @@ object MultilinePromptDemo:
 
         case EditorKey(k) =>
           k match
-            case KeyDecoder.InputKey.Escape =>
+            case KeyDecoder.InputKey.Escape | KeyDecoder.InputKey.Ctrl('C') =>
               Tui(sized, Cmd.Exit)
             case _ =>
               val submitKey = KeyDecoder.InputKey.Ctrl('D')

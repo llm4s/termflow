@@ -229,8 +229,12 @@ object EditorApp:
       case Msg.KeyError(_) => StepResult.StayInModel(m)
       case Msg.KeyPressed(k) =>
         m.dialog match
-          case Some(d) => StepResult.StayInModel(handleDialogKey(m, d, k))
-          case None    => handleNormalKey(m, k)
+          case Some(d) =>
+            val next = handleDialogKey(m, d, k)
+            // ConfirmQuit's "yes" closes the dialog with status "quit".
+            if next.dialog.isEmpty && next.status == "quit" then StepResult.ExitNow(next)
+            else StepResult.StayInModel(next)
+          case None => handleNormalKey(m, k)
 
   private def handleDialogKey(m: Model, d: Dialog, k: KeyDecoder.InputKey): Model =
     import KeyDecoder.InputKey.*
@@ -278,9 +282,6 @@ object EditorApp:
         val nm = requestQuit(m)
         if nm.dialog.isEmpty then StepResult.ExitNow(nm) else StepResult.StayInModel(nm)
 
-      // Confirm-quit follow-up: if the dialog committed "yes", status = "quit".
-      // We don't reach this branch from inside the dialog itself — the dialog
-      // routes back here only after closing.
       // Buffer + IO shortcuts.
       case Ctrl('N') => StepResult.StayInModel(newBuffer(m))
       case Ctrl('O') => StepResult.StayInModel(m.copy(dialog = Some(Dialog.OpenPath("", 0))))

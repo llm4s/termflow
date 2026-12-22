@@ -14,6 +14,10 @@ making sure your app dispatches `Cmd.Exit` from the right places.
 - `TuiRuntime.run` registers a JVM shutdown hook that restores the
   terminal (alt-buffer off, cursor visible, raw mode off, mouse
   tracking off) even on uncaught exceptions or `kill`.
+- `JLineTerminalBackend` delivers `Ctrl-C` to your app as an ordinary
+  key, `InputKey.Ctrl('C')`. It does **not** raise SIGINT, and the
+  runtime does not quit for you. `Ctrl-Z` and `Ctrl-\` are plain keys
+  too, so they don't suspend or kill the app.
 - All `Sub`s registered via `RuntimeCtx` (`Sub.Every`, `Sub.InputKey`,
   `Sub.TerminalResize`) auto-cancel on `Cmd.Exit` *and* on shutdown.
 - The renderer watches for SIGWINCH (size change) and re-renders
@@ -23,6 +27,8 @@ making sure your app dispatches `Cmd.Exit` from the right places.
 
 - A `Quit` `Msg` and a `Cmd.Exit` follow-up for it.
 - A keystroke that produces `Quit` for `Ctrl-C` (and ideally `q`).
+  Without one, `Ctrl-C` does nothing. `Keymap.quit` and
+  `Prompt.handleKey` already include it.
 - An optional re-read of `ctx.terminal.{width, height}` on every
   `update` so the model knows the current size.
 
@@ -85,8 +91,9 @@ object MyApp:
   on resize. The cost is a single `==` comparison per message —
   effectively free.
 - **`Ctrl-C` should always quit.** Don't be tempted to swallow it:
-  if your app hangs, the user will reach for `Ctrl-C` and expect a
-  graceful exit.
+  users reach for `Ctrl-C` and expect a graceful exit. It is handled in
+  `update`, so a blocked `update` also blocks `Ctrl-C`; the way out is
+  then `kill <pid>` from another terminal.
 - **Quit during a modal dialog.** If you have an open `Dialogs`
   overlay, `Ctrl-C` can either close the dialog or quit the whole
   app. Pick one and be consistent. Most apps treat `Ctrl-C` as

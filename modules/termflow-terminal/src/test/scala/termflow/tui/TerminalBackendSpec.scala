@@ -1,11 +1,14 @@
 package termflow.tui
 
+import org.jline.terminal.impl.LineDisciplineTerminal
 import org.scalatest.funsuite.AnyFunSuite
 
+import java.io.ByteArrayOutputStream
 import java.io.Reader
 import java.io.StringReader
 import java.io.StringWriter
 import java.io.Writer
+import java.nio.charset.StandardCharsets
 
 class TerminalBackendSpec extends AnyFunSuite:
 
@@ -65,6 +68,16 @@ class TerminalBackendSpec extends AnyFunSuite:
     )
     backend.notify("Build", "done")
     assert(out.toString.isEmpty)
+
+  test("raw mode delivers Ctrl+C, Ctrl+Z and Ctrl+\\ as input instead of signals"):
+    val terminal = new LineDisciplineTerminal("test", "ansi", new ByteArrayOutputStream(), StandardCharsets.UTF_8)
+    try
+      JLineTerminalBackend.enterRawMode(terminal)
+      val keys = Array[Byte](3, 26, 28)
+      terminal.processInputBytes(keys)
+      // Bounded reads: a key swallowed as a signal yields -2 instead of blocking.
+      assert(keys.map(_ => terminal.reader().read(1000L)).toList == List(3, 26, 28))
+    finally terminal.close()
 
   test("default onResize returns None"):
     assert(makeBackend().onResize(() => ()).isEmpty)

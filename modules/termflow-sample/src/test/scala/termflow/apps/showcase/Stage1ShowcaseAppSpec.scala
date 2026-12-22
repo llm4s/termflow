@@ -75,6 +75,19 @@ class Stage1ShowcaseAppSpec extends AnyFunSuite:
     assert(!d.exited, "Esc should close the dialog, not quit")
   }
 
+  test("Ctrl+C quits from every tab and from inside a dialog") {
+    ('1' to '9').foreach { tab =>
+      val d = driver
+      d.send(Stage1ShowcaseApp.Msg.Key(InputKey.CharKey(tab)))
+      d.send(Stage1ShowcaseApp.Msg.Key(InputKey.Ctrl('C')))
+      assert(d.exited, s"tab $tab")
+    }
+    val d = driver
+    d.send(Stage1ShowcaseApp.Msg.Key(InputKey.CharKey('d')))
+    d.send(Stage1ShowcaseApp.Msg.Key(InputKey.Ctrl('C')))
+    assert(d.exited, "dialog")
+  }
+
   test("Layout.Fill expands the middle panel relative to terminal width") {
     val narrow = TuiTestDriver(Stage1ShowcaseApp.App, width = 60, height = 20); narrow.init()
     val wide   = TuiTestDriver(Stage1ShowcaseApp.App, width = 120, height = 20); wide.init()

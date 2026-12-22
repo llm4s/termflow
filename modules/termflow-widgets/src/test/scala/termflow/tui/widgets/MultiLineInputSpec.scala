@@ -21,6 +21,11 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(s.cursorRow == 2)
     assert(s.cursorCol == 3)
 
+  test("State.of splits on \\r\\n and \\r as well as \\n"):
+    val s = MultiLineInput.State.of("a\r\nbb\rccc\r\n")
+    assert(s.lines == Vector("a", "bb", "ccc", ""))
+    assert(s.cursorRow == 3 && s.cursorCol == 0)
+
   // ---- CharKey ------------------------------------------------------------
 
   test("CharKey inserts at the cursor and advances col"):
@@ -128,6 +133,24 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(s.cursorRow == 1)
     assert(s.cursorCol == 1)
 
+  List(
+    "\\r"          -> "XY\rmid\rZ",
+    "\\r\\n"       -> "XY\r\nmid\r\nZ",
+    "mixed breaks" -> "XY\r\nmid\rZ"
+  ).foreach { case (name, pasted) =>
+    test(s"Paste with $name in the middle of a line splits it across rows"):
+      val initial = MultiLineInput.State.of("hello").copy(cursorCol = 2)
+      val (s, _)  = MultiLineInput.handleKey[String](initial, InputKey.Paste(pasted))
+      assert(s.lines == Vector("heXY", "mid", "Zllo"))
+      assert(s.cursorRow == 2 && s.cursorCol == 1)
+  }
+
+  test("Paste keeps empty lines, including after a trailing break"):
+    val initial = MultiLineInput.State.of("hello").copy(cursorCol = 2)
+    val (s, _)  = MultiLineInput.handleKey[String](initial, InputKey.Paste("X\n\r\r\n"))
+    assert(s.lines == Vector("heX", "", "", "llo"))
+    assert(s.cursorRow == 3 && s.cursorCol == 0)
+
   // ---- Supplementary -------------------------------------------------------
 
   test("Supplementary inserts surrogate pair at cursor"):
@@ -226,6 +249,20 @@ class MultiLineInputSpec extends AnyFunSuite:
     assert(nodes.size == 1)
     val rowText = nodes.head.asInstanceOf[TextNode].txt.map(_.txt).mkString
     assert(WCWidth.stringWidth(rowText) == 10, s"row width ${WCWidth.stringWidth(rowText)} for [$rowText]")
+
+  test("cursor on a control character is drawn as a space and the row stays exactly width cells"):
+    val cursorStyle = Style(fg = summon[Theme].background, bg = summon[Theme].primary)
+    for
+      control <- List("\t", "\u0000", "\u001b", "\u0085")
+      prefix  <- List("", "ab", "x" * 30)
+      suffix  <- List("", "cd", "y" * 30)
+    do
+      val s = MultiLineInput.State(lines = Vector(prefix + control + suffix), cursorCol = prefix.length)
+      MultiLineInput.render(s, width = 10, height = 1) match
+        case List(TextNode(_, _, segments)) =>
+          assert(segments(1) == Text(" ", cursorStyle))
+          assert(WCWidth.stringWidth(segments.map(_.txt).mkString) == 10)
+        case other => fail(s"expected one TextNode, got $other")
 
   test("render returns Nil for non-positive size"):
     val s = MultiLineInput.State.empty

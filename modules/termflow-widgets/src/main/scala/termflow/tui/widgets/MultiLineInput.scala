@@ -46,6 +46,9 @@ import termflow.tui.TuiPrelude.*
  */
 object MultiLineInput:
 
+  /** Terminals commonly send the line breaks inside a paste as `\r`. */
+  private val LineBreak = "\\r\\n|\\r|\\n"
+
   /**
    * Editor state.
    *
@@ -83,7 +86,7 @@ object MultiLineInput:
 
     /** Initial state seeded with `text`, cursor at the end. */
     def of(text: String): State =
-      val lines   = if text.isEmpty then Vector("") else text.split("\n", -1).toVector
+      val lines   = if text.isEmpty then Vector("") else text.split(LineBreak, -1).toVector
       val lastRow = lines.size - 1
       val lastCol = lines.last.length
       State(lines, cursorRow = lastRow, cursorCol = lastCol)
@@ -194,7 +197,7 @@ object MultiLineInput:
       case InputKey.Paste(text) =>
         if text.isEmpty then (s, None)
         else
-          val pasteLines = text.split("\n", -1).toVector
+          val pasteLines = text.split(LineBreak, -1).toVector
           val curLine    = s.currentLine
           val before     = curLine.substring(0, s.cursorCol)
           val after      = curLine.substring(s.cursorCol)
@@ -337,7 +340,9 @@ object MultiLineInput:
       if rest.isEmpty then (" ", "")
       else
         val n = java.lang.Character.charCount(rest.codePointAt(0))
-        (rest.substring(0, n), rest.substring(n))
+        // The renderer drops control characters, which would hide the cursor.
+        val glyph = if Character.isISOControl(rest.charAt(0)) then " " else rest.substring(0, n)
+        (glyph, rest.substring(n))
 
     val usedCells = WCWidth.stringWidth(before) + WCWidth.stringWidth(cursorChar)
     val after     = WCWidth.clipToCells(afterRaw, math.max(0, width - usedCells))

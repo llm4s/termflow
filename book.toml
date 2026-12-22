@@ -1,7 +1,6 @@
 [book]
 authors = ["llm4s contributors"]
 language = "en"
-multilingual = false
 src = "docs"
 title = "TermFlow"
 description = "A small, functional terminal UI framework for Scala 3."
@@ -10,7 +9,7 @@ description = "A small, functional terminal UI framework for Scala 3."
 default-theme = "rust"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/llm4s/termflow"
-git-repository-icon = "fa-github"
+git-repository-icon = "fab-github"
 edit-url-template = "https://github.com/llm4s/termflow/edit/main/{path}"
 site-url = "/termflow/"
 no-section-label = true
@@ -26,7 +25,7 @@ limit-results = 30
 [output.html.playground]
 runnable = false
 
-[output.linkcheck]
+[output.linkcheck2]
 follow-web-links = false
 warning-policy = "error"
 exclude = [

@@ -31,6 +31,8 @@ state events
 - Command bursts are coalesced before render, avoiding redundant intermediate paints.
 - Cursor movement is deterministic and restored after body updates.
 
+To measure a frame, and for what makes one slow, see [Performance](../PERFORMANCE.md).
+
 ## Regression Focus Areas
 
 - Prompt/input updates must not leave stale tail characters.

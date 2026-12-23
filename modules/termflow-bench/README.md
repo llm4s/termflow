@@ -1,6 +1,7 @@
 # termflow-bench
 
-JMH microbenchmarks for TermFlow (Scala 3 only).
+JMH microbenchmarks for TermFlow (Scala 3 only). Recorded results, and how to
+benchmark an app, are in [`docs/PERFORMANCE.md`](../../docs/PERFORMANCE.md).
 
 ## Not part of `ciCheck`
 

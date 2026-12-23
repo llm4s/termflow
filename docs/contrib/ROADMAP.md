@@ -72,7 +72,7 @@ What ships today:
   tree, editor, chat.
 - **Docs site** — live at `https://llm4s.github.io/termflow` with
   Introduction, four tutorials, eight layer guides (including
-  Accessibility), ten cookbook recipes (including the rolling-console
+  Accessibility), a performance page, ten cookbook recipes (including the rolling-console
   / agent-UI walkthrough), a thread-model reference, and aggregated
   Scaladoc.
 

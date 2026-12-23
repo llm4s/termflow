@@ -25,6 +25,7 @@
 - [Theming](guide/theming.md)
 - [Accessibility](guide/accessibility.md)
 - [Testing](guide/testing.md)
+- [Performance](PERFORMANCE.md)
 
 # Cookbook
 

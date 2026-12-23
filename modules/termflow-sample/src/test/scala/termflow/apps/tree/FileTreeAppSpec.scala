@@ -4,6 +4,7 @@ import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 import termflow.testkit.KeySim
 import termflow.testkit.TuiTestDriver
+import termflow.tui.AnsiRenderer
 import termflow.tui.KeyDecoder.InputKey
 import termflow.tui.Sub
 
@@ -125,6 +126,18 @@ class FileTreeAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     val rootKey = root.toAbsolutePath.toString
     // Root started expanded; chevron click collapses it.
     assert(!m1.expanded.contains(rootKey))
+
+  test("the selected row stays on screen in a short terminal, and clicks follow the scrolling"):
+    // Ten rows of terminal leave four for the tree, which has five once sub/ is open.
+    val short = FileTreeApp.initialModel(root, width = 80, height = 10, input = Sub.NoSub)
+    val keys  = List(KeySim.ArrowDown, KeySim.Enter, KeySim.ArrowDown, KeySim.ArrowDown, KeySim.ArrowDown)
+    val m     = keys.foldLeft(short)(step)
+    assert(m.selectedIndex == 4)
+    assert(m.scrollOffset == 1)
+    val frame = AnsiRenderer.buildFrame(FileTreeApp.App.view(m))
+    val shown = (3 to 6).map(r => frame.cells(r).map(_.ch).mkString.take(20))
+    assert(shown.head.contains("sub/") && shown.last.contains("b.txt"), shown.mkString("\n"))
+    assert(step(m, MouseSimRecreate.press(col = 10, row = 4)).selectedIndex == 1)
 
   // tiny re-export so the test file doesn't depend on MouseSim's package
   private object MouseSimRecreate:

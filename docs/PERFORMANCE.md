@@ -84,8 +84,8 @@ grid of 10,000 rows. One text of 100,000 characters makes every row 100,000
 cells wide.
 
 Create nodes only for what is on the screen. `ListView`, `Table` and `LogView`
-do this for you. `Tree` does not: it makes a node for every row that is not
-inside a collapsed parent.
+do this for you. `Tree` does it only if you pass `height`. Without it, `Tree`
+makes a node for every row that is not inside a collapsed parent.
 
 ### Slow work in `update` or `view`
 

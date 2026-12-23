@@ -47,6 +47,13 @@ This is an addition: a new last parameter, `true` by default, so existing
 calls draw the same. Pass `false` when another element has the focus. The
 editor then draws no cursor and reports that it is not focused.
 
+### `Tree` can scroll
+
+This is an addition: `Tree` and `Tree.hitTest` take `height` and
+`scrollOffset`, and `Tree.scrollToSelected` keeps the selected row visible.
+Existing calls still draw every row. See the
+[widget guide](../guide/widgets.md#tree).
+
 ### More characters have the width that terminals give them
 
 `WCWidth` now takes its widths from the Unicode 18.0.0 data files, so some

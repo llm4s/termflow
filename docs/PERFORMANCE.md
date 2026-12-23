@@ -93,10 +93,10 @@ Both run on the one thread that also draws. While they work, nothing else
 happens.
 
 A timer makes a slow `update` worse. The runtime handles waiting messages
-for up to 100 ms before it draws again, so the screen keeps changing. But if
-each tick takes longer to handle than the time to the next one, the queue never
-gets empty. It keeps growing, and a key press waits behind all the ticks that
-came before it.
+for up to 100 ms before it draws again, so the screen keeps changing. A timer
+skips a tick while its previous one is still waiting, so ticks do not pile up.
+But each key press still waits for the running `update`, and for one tick of
+each timer. Messages that your own threads publish have no such limit.
 
 - Move slow work to a `Future` with `Cmd.FCmd` or `Cmd.asyncResult`. See
   [Async work](tut/03-async.md).

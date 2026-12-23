@@ -54,6 +54,13 @@ This is an addition: `Tree` and `Tree.hitTest` take `height` and
 Existing calls still draw every row. See the
 [widget guide](../guide/widgets.md#tree).
 
+### `Sub.Every` skips ticks that `update` cannot keep up with
+
+A timer now skips a tick while its previous one is still waiting for `update`.
+Before, the ticks piled up and key presses waited behind them. Nothing changes
+while `update` keeps up. If your app counts ticks to measure time, read
+`ctx.clock.instant()` instead.
+
 ### More characters have the width that terminals give them
 
 `WCWidth` now takes its widths from the Unicode 18.0.0 data files, so some

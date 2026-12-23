@@ -46,7 +46,7 @@ Every off-main-thread component talks to the runtime by publishing to
 |---|---|---|
 | **runtime thread** | `TuiRuntime.run(app)` start → `Cmd.Exit` (or shutdown hook) | Executes `update`, `view`, and renders. Single-threaded. |
 | **InputKey producer** | Lazy: started by the first `RuntimeCtx.registerSub` of a `Sub.InputKey` | Reads keystrokes off the `TerminalBackend.reader` and publishes `Cmd.GCmd` per parsed key. `Ctrl+C` is one of those keys, not a signal: the app must handle `Ctrl('C')`. |
-| **Sub.Every scheduler** | Lazy: per-`Sub.Every`, started on `registerSub` | A `ScheduledExecutorService` ticks at the configured period and publishes a `Cmd.GCmd` per tick. |
+| **Sub.Every scheduler** | Lazy: per-`Sub.Every`, started on `registerSub` | A `ScheduledExecutorService` ticks at the configured period and publishes a `Cmd.GCmd` per tick. It skips a tick while its previous one is still in the queue. |
 | **FCmd Future executor** | Per `Cmd.FCmd` — uses `ExecutionContext.global` by default | Runs the user's `Future` body off the runtime thread; the continuation publishes a result `Cmd` back. |
 | **Resize listener** | `TuiRuntime.run(app)` start, plus one per `Sub.TerminalResize` | JLine's SIGWINCH callback runs on its own thread; the runtime's listener asks for a full repaint, and each `Sub.TerminalResize` publishes a `Cmd.GCmd`. |
 | **JVM shutdown hook** | Registered once by `TuiRuntime.run` | Restores cursor / leaves alt-buffer / disables mouse on abrupt exit. |
@@ -85,11 +85,10 @@ Every off-main-thread component talks to the runtime by publishing to
   off-main, possibly concurrently with another `FCmd` body, and the
   continuation also runs off-main before the resulting `Cmd` is
   published. Pass the data you need by value into the `Future`.
-- **`Sub.Every` tick drift is not corrected.** The scheduler uses
-  `scheduleAtFixedRate`, which can drift if the runtime is slow to
-  drain ticks. If exact wall-clock cadence matters, use
-  `Sub.Every` for *triggering* and read `System.currentTimeMillis()`
-  inside `update` for the *timestamp*.
+- **Do not count `Sub.Every` ticks to measure time.** A timer skips a
+  tick while its previous one is still in the queue, so a slow `update`
+  gets fewer ticks. Use `Sub.Every` for *triggering* and read
+  `ctx.clock.instant()` inside `update` for the *timestamp*.
 - **JLine callbacks (resize, signals) are not on a TermFlow-managed
   thread.** Don't do anything in those callbacks except publish to
   `CmdBus`.

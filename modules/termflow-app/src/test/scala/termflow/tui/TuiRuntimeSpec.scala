@@ -877,3 +877,39 @@ class TuiRuntimeSpec extends AnyFunSuite:
     // Normally one frame. A busy machine can stall for longer than the drain limit, which adds a frame.
     val drawnAt = framesDuringBacklog(messages = 100, updateMillis = 0)
     assert(drawnAt.size < 10, s"messages handled at each frame: $drawnAt")
+
+  /** Publishes "key" while a slow update handles tick 20, and returns how many ticks were handled before it. */
+  private def ticksAheadOfKey(run: TuiApp[Int, String] => Unit): Int =
+    val ahead = new java.util.concurrent.atomic.AtomicInteger(-1)
+
+    object App extends TuiApp[Int, String]:
+      override def init(ctx: RuntimeCtx[String]): Tui[Int, String] =
+        Sub.Every(1, () => "tick", ctx): Unit
+        Tui(0)
+      override def update(ticks: Int, msg: String, ctx: RuntimeCtx[String]): Tui[Int, String] =
+        if msg == "key" then
+          ahead.set(ticks - 20)
+          Tui(ticks, Cmd.Exit)
+        else
+          Thread.sleep(5)
+          if ticks + 1 == 20 then ctx.publish(Cmd.GCmd("key"))
+          Tui(ticks + 1)
+      override def view(ticks: Int): RootNode               = RootNode(80, 24, children = List.empty, input = None)
+      override def toMsg(input: PromptLine): Result[String] = Right("key")
+
+    run(App)
+    ahead.get()
+
+  test("a key press waits behind at most one tick of a timer that update cannot keep up with"):
+    val ahead = ticksAheadOfKey(app => TuiRuntime.run(app, new NoopRenderer, new TestTerminalBackend, TestConfig))
+    assert(ahead == 0 || ahead == 1)
+
+  test("a key press waits behind at most one tick in an app wrapped by Devtools"):
+    val ahead = ticksAheadOfKey: app =>
+      TuiRuntime.run(
+        Devtools.wrap(app, toInputMsg = _ => "key"),
+        new NoopRenderer,
+        new TestTerminalBackend,
+        TestConfig
+      )
+    assert(ahead == 0 || ahead == 1)

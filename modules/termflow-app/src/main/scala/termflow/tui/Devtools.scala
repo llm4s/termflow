@@ -665,8 +665,8 @@ object Devtools:
         override def publish(cmd: Cmd[Ms]): Unit = cmd match
           case Cmd.GCmd(_) if paused && publishedWhilePaused.incrementAndGet() > MaxPublishedWhilePaused => ()
           case _ => real.publish(liftCmd(cmd))
-        override private[tui] def publishTick(cmd: Cmd[Ms]): Unit =
-          if !paused then real.publish(liftCmd(cmd))
+        override private[tui] def publishTick(cmd: Cmd[Ms], onTaken: () => Unit): Unit =
+          if paused then onTaken() else real.publishTick(liftCmd(cmd), onTaken)
         override def registerSub(sub: Sub[Ms]): Sub[Ms] =
           sub match
             case _: Sub.InputSub[?] =>

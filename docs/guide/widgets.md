@@ -12,7 +12,8 @@ libraryDependencies += "org.llm4s" %% "termflow-widgets" % "0.5.0"
 The umbrella `termflow` artefact already depends on this module —
 most apps don't need to depend on it directly.
 
-> Every widget is exercised by the
+> Every widget except `ContextMenu`, which the editor sample shows, is
+> exercised by the
 > [showcase app](https://github.com/llm4s/termflow/blob/main/modules/termflow-sample/src/main/scala/termflow/apps/showcase/Stage1ShowcaseApp.scala).
 > Run `sbt showcase` to see them rendered side-by-side.
 
@@ -45,6 +46,8 @@ their state. It is not drawn. Tests use it to
 | `MultiLineInput` | `TextField` | value, focused |
 | `ListView` | `List` | focused |
 | a row of `ListView` | `ListItem` | label, selected, position |
+| `ContextMenu` | `Menu` | focused |
+| an item of `ContextMenu` | `MenuItem` | label, selected, position |
 | `Dialogs.*`, `KeymapHelp` | `Dialog` | title as label, message or path as value, and its fields, lists and buttons |
 
 The other widgets do not describe themselves yet.
@@ -332,6 +335,51 @@ val nodes = widgets.MenuBar(next, at = Coord(1.x, 1.y), focused = true)
 `KeyResult.picked: Option[(menuIdx, itemIdx)]` is `Some(...)` only on
 the keystroke that committed a selection — fold it into your domain
 `Msg` and dispatch.
+
+### ContextMenu
+
+A menu that opens beside a clicked cell or another element. Keep an
+`Option[ContextMenu.State]` in your model. While it is defined, send every key
+and mouse event to the menu:
+
+```scala
+// Open on a right-click. The anchor is what the menu opens beside.
+case Mouse(MouseEvent.Press(MouseButton.Right, col, row, _)) =>
+  val menu = ContextMenu.State.of(Vector("Copy", "Paste"), anchor = Rect(col, row, 1, 1))
+  m.copy(menu = Some(menu)).tui
+
+// While it is open:
+val result = key match
+  case Mouse(event) => ContextMenu.handleMouse(menu, event, rootWidth = m.width, rootHeight = m.height)
+  case _            => ContextMenu.handleKey(menu, key)
+
+result match
+  case ContextMenu.Result.Open(next)    => m.copy(menu = Some(next)).tui
+  case ContextMenu.Result.Picked(index) => runItem(m.copy(menu = None), index)
+  case ContextMenu.Result.Dismissed     => m.copy(menu = None).tui
+
+// In view:
+RootNode(m.width, m.height, children, input = None, overlays = m.menu.map(ContextMenu.view(_)).toList)
+```
+
+- **Keys:** `↑`, `↓`, `Home` and `End` move, Enter or Space picks, Esc
+  dismisses.
+- **Mouse:** a left press on an item picks it. A press outside the menu
+  dismisses it. The border does nothing.
+- **Size:** `rootWidth` and `rootHeight` must be the size of the `RootNode`,
+  or clicks near the screen edges miss.
+- **Focus:** leave your `FocusManager` alone when the menu opens. The same
+  element then has the focus when the menu closes. The library does not see
+  focus changes, so they do not close the menu.
+- **Keyboard:** some terminals keep the right-click for their own menu, so
+  always bind a key that opens the menu too.
+- **Long menus:** more than 10 items scroll. Change this with `visibleRows`.
+
+The menu opens below its anchor, or above it when there is no room. See
+[Overlays](screen-layer.md#overlays) for the exact rules, and for tooltips and
+other small popups. The
+[editor sample](https://github.com/llm4s/termflow/blob/main/modules/termflow-sample/src/main/scala/termflow/apps/editor/EditorApp.scala)
+has a complete example: run `sbt editorDemo` and press F3.
 
 ## Form
 

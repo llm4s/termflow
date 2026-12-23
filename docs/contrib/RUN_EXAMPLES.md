@@ -28,7 +28,7 @@ sbt stressDemo        # High-frequency renders for repaint stress testing
 sbt sineDemo          # Animated sine wave
 sbt inputDemo         # Prompt / cursor regression repro (#73 / #74)
 sbt treeDemo          # File-tree explorer (Tree widget + Layout.Border)
-sbt editorDemo        # Multi-buffer editor (MultiLineInput + SplitPane + MenuBar)
+sbt editorDemo        # Multi-buffer editor (MultiLineInput + SplitPane + MenuBar + ContextMenu)
 sbt chatDemo          # Streaming chat (LogView scrollback + Sub.Every token stream)
 ```
 
@@ -71,7 +71,7 @@ sbt "termflowSample/runMain termflow.apps.chat.ProviderChatRenderReproMain"
 | `sineDemo` | `SineWaveApp` | Animated sine wave; same purpose as `stressDemo` with smoother motion |
 | `inputDemo` | `InputLineReproApp` | Pinned reproduction of the prompt/cursor regressions behind #73 and #74 |
 | `treeDemo` | `FileTreeApp` | File-tree explorer over the `Tree` widget on a `Layout.Border` shell |
-| `editorDemo` | `EditorApp` | Multi-buffer text editor combining `MultiLineInput` + `SplitPane` + `MenuBar` |
+| `editorDemo` | `EditorApp` | Multi-buffer text editor combining `MultiLineInput` + `SplitPane` + `MenuBar` + `ContextMenu` (F3 or right-click) |
 | `chatDemo` | `ChatStreamApp` | Streaming chat with `LogView` scrollback and `Sub.Every` token streaming |
 
 ## Widgets demo keys

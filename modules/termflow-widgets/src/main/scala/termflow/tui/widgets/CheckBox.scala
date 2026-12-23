@@ -59,7 +59,8 @@ object CheckBox:
       List(
         Text(marker, Style(fg = if checked then theme.success else fg, bold = focused)),
         Text(s" $label", Style(fg = fg, bold = focused))
-      )
+      ),
+      semantic = Some(Semantic(Role.CheckBox, label, focused = focused, checked = Some(checked)))
     )
 
   /** Marker glyph for a (checked, unicode) combination. */

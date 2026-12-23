@@ -9,8 +9,8 @@ class RadioGroupSpec extends AnyFunSuite:
   given Theme = Theme.dark
 
   private def textsOf(nodes: List[VNode]): List[String] = nodes.map {
-    case TextNode(_, _, runs) => runs.map(_.txt).mkString
-    case other                => fail(s"expected TextNode, got $other")
+    case TextNode(_, _, runs, _) => runs.map(_.txt).mkString
+    case other                   => fail(s"expected TextNode, got $other")
   }
 
   test("renders one row per option with correct selected/unselected markers") {
@@ -32,8 +32,8 @@ class RadioGroupSpec extends AnyFunSuite:
   test("focusedIndex bolds only that row") {
     val nodes = RadioGroup(Seq("a", "b", "c"), selectedIndex = 0, focusedIndex = 2)
     val rows = nodes.map {
-      case TextNode(_, _, runs) => runs.last.style.bold
-      case _                    => fail("expected TextNode")
+      case TextNode(_, _, runs, _) => runs.last.style.bold
+      case _                       => fail("expected TextNode")
     }
     assert(rows == List(false, false, true))
   }
@@ -41,20 +41,20 @@ class RadioGroupSpec extends AnyFunSuite:
   test("focusedIndex == -1 means no row is focused") {
     val nodes = RadioGroup(Seq("a", "b"), selectedIndex = 0, focusedIndex = -1)
     nodes.foreach {
-      case TextNode(_, _, runs) => assert(!runs.last.style.bold)
-      case _                    => fail("expected TextNode")
+      case TextNode(_, _, runs, _) => assert(!runs.last.style.bold)
+      case _                       => fail("expected TextNode")
     }
   }
 
   test("rows are positioned vertically starting at `at` and one row apart") {
     val nodes = RadioGroup(Seq("a", "b", "c"), selectedIndex = 0, at = Coord(4.x, 7.y))
     val ys = nodes.map {
-      case TextNode(_, y, _) => y.value
-      case _                 => fail("expected TextNode")
+      case TextNode(_, y, _, _) => y.value
+      case _                    => fail("expected TextNode")
     }
     val xs = nodes.map {
-      case TextNode(x, _, _) => x.value
-      case _                 => fail("expected TextNode")
+      case TextNode(x, _, _, _) => x.value
+      case _                    => fail("expected TextNode")
     }
     assert(ys == List(7, 8, 9))
     assert(xs.forall(_ == 4))

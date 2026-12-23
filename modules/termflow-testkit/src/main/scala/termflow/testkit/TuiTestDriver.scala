@@ -3,6 +3,8 @@ package termflow.testkit
 import termflow.tui.AnsiRenderer
 import termflow.tui.AnsiRenderer.RenderFrame
 import termflow.tui.Cmd
+import termflow.tui.Role
+import termflow.tui.Semantic
 import termflow.tui.Sub
 import termflow.tui.TermFlowError
 import termflow.tui.TuiApp
@@ -74,6 +76,38 @@ final class TuiTestDriver[Model, Msg](
   /** Render the current model to a frame. Throws if `init` hasn't been called. */
   def frame: RenderFrame =
     AnsiRenderer.buildFrame(app.view(model))
+
+  /**
+   * The elements of the current view, as a tree. While a modal overlay is
+   * open, only the elements of the topmost one. See [[termflow.tui.Semantic.of]].
+   */
+  def semantics: List[Semantic] = Semantic.of(app.view(model))
+
+  /**
+   * The one element with this role and exact label. Fails with a list of the
+   * available elements when there is none, or more than one.
+   */
+  def find(role: Role, label: String): Semantic =
+    val available = flatten(semantics)
+    available.filter(s => s.role == role && s.label == label) match
+      case List(one) => one
+      case matches =>
+        val found = if matches.isEmpty then "No" else matches.size.toString
+        val all =
+          if available.isEmpty then " none" else available.map(s => s"\n  ${s.role} \"${s.label}\"").mkString
+        throw new AssertionError(s"$found elements match $role \"$label\". Available:$all")
+
+  /** Every element with this role, in drawing order. */
+  def findAll(role: Role): List[Semantic] = flatten(semantics).filter(_.role == role)
+
+  /** The innermost focused element: a focused button rather than the dialog around it. */
+  def focused: Option[Semantic] =
+    def innermost(elements: List[Semantic]): Option[Semantic] =
+      elements.flatMap(s => innermost(s.children).orElse(Option.when(s.focused)(s))).headOption
+    innermost(semantics)
+
+  private def flatten(elements: List[Semantic]): List[Semantic] =
+    elements.flatMap(s => s :: flatten(s.children))
 
   /**
    * Call `app.init(ctx)`, store the initial model, and apply the startup `Cmd`.

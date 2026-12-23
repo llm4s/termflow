@@ -109,7 +109,7 @@ class MenuBarSpec extends AnyFunSuite:
     val nodes = MenuBar(sample)
     assert(nodes.size == 1)
     nodes.head match
-      case TextNode(_, _, runs) =>
+      case TextNode(_, _, runs, _) =>
         val s = runs.map(_.txt).mkString
         assert(s.contains("File"))
         assert(s.contains("Edit"))
@@ -127,7 +127,7 @@ class MenuBarSpec extends AnyFunSuite:
     val opened = sample.copy(openIdx = Some(0), cursor = 2) // "Save" is selected
     val nodes  = MenuBar(opened)
     val saveRow = nodes.collectFirst {
-      case TextNode(_, _, runs) if runs.exists(_.txt.contains("Save")) => runs.head
+      case TextNode(_, _, runs, _) if runs.exists(_.txt.contains("Save")) => runs.head
     }
     assert(saveRow.exists(_.style.bold), "selected item must be bold")
   }
@@ -169,7 +169,7 @@ class MenuBarSpec extends AnyFunSuite:
     val opened = wide.copy(openIdx = Some(0), cursor = 0)
     val nodes  = MenuBar(opened)
     // First node is the title row; the rest are the dropdown item rows.
-    val itemTexts = nodes.tail.collect { case TextNode(_, _, runs) => runs.head.txt }
+    val itemTexts = nodes.tail.collect { case TextNode(_, _, runs, _) => runs.head.txt }
     // innerWidth = max(width("打开")=4, width("Save")=4) + 2 = 6 cells.
     assert(itemTexts == List("打开  ", "Save  "), s"got $itemTexts")
     itemTexts.foreach(t => assert(WCWidth.stringWidth(t) == 6, s"width ${WCWidth.stringWidth(t)} for [$t]"))

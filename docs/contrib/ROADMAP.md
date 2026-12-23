@@ -477,6 +477,9 @@ Two TermFlow-only wins worth preserving through 1.0:
 
 ## 8. Recent decisions (rolling, last ~3 months)
 
+- *2026-12-23* — Widgets describe their role, label and state (#136,
+  for 0.6.0), so tests can look elements up without positions. The new
+  node field breaks positional patterns, so it lands before 1.0.
 - *2026-12-22* — 0.5.0 carries breaking changes: the unused
   `AnsiRenderer` drawing methods are removed and `Ctrl+C` is a key. Before
   1.0 a minor release may break code, and the

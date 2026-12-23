@@ -249,21 +249,27 @@ object MultiLineInput:
       (s, None)
 
   /**
-   * Render the editor at `(at, width, height)`. Returns a list of
-   * VNodes — one per visible row plus an [[InputNode]] for the cursor
-   * row. Apps typically embed this in a `BoxNode` border for a nicer
-   * visual; the widget doesn't draw the border itself.
+   * Render the editor at `(at, width, height)`. Returns one
+   * [[TextNode]] per visible row; the cursor is a reverse-video cell in
+   * its row, not an [[InputNode]]. Apps typically embed this in a
+   * `BoxNode` border for a nicer visual; the widget doesn't draw the
+   * border itself.
    *
-   * @param state  Current editor state.
-   * @param width  Visible width in cells (rows are clipped past this).
-   * @param height Visible height in rows.
-   * @param at     Top-left of the viewport.
+   * The first row carries the [[Semantic]] of the whole editor.
+   *
+   * @param state   Current editor state.
+   * @param width   Visible width in cells (rows are clipped past this).
+   * @param height  Visible height in rows.
+   * @param at      Top-left of the viewport.
+   * @param focused Whether the editor has the focus. When `false`, no cursor
+   *                is drawn and its row looks like any other row.
    */
   def render(
     state: State,
     width: Int,
     height: Int,
-    at: Coord = Coord(XCoord(1), YCoord(1))
+    at: Coord = Coord(XCoord(1), YCoord(1)),
+    focused: Boolean = true
   )(using theme: Theme): List[VNode] =
     if width <= 0 || height <= 0 then return Nil
     val s         = clamp(scrollFor(state, height))
@@ -272,10 +278,10 @@ object MultiLineInput:
     val style     = Style(fg = theme.foreground, bg = theme.background)
 
     val cursorStyle = theme.inverse
-    val rows = (viewBegin until viewEnd).toList.map { rowIdx =>
+    val rows: List[TextNode] = (viewBegin until viewEnd).toList.map { rowIdx =>
       val viewRow  = rowIdx - viewBegin
       val rowAt    = Coord(at.x, at.y + viewRow)
-      val isCursor = rowIdx == s.cursorRow
+      val isCursor = focused && rowIdx == s.cursorRow
       if isCursor then
         // Render the cursor row as a TextNode with a reverse-video cell
         // at the cursor column. Same pattern as TextField — the renderer
@@ -288,7 +294,8 @@ object MultiLineInput:
           else WCWidth.clipToCells(text, math.max(1, width - 1)) + "…"
         TextNode(rowAt.x, rowAt.y, List(Text(clipped, style)))
     }
-    rows
+    val semantic = Semantic(Role.TextField, value = Some(s.text), focused = focused)
+    rows.head.copy(semantic = Some(semantic)) :: rows.tail
 
   /** Adjust `scrollTop` so the cursor row is visible in `height` rows. */
   def scrollFor(state: State, height: Int): State =
@@ -325,7 +332,7 @@ object MultiLineInput:
     at: Coord,
     base: Style,
     cursorStyle: Style
-  ): VNode =
+  ): TextNode =
     val width   = math.max(1, viewportWidth)
     val clamped = math.max(0, math.min(line.length, cursorCol))
     // Step back to the start of the grapheme, so a cursor inside one never splits it.

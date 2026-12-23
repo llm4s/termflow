@@ -22,14 +22,17 @@ report renderer that emits ANSI to stdout and exits.
 
 ```scala
 enum VNode:
-  case TextNode(x: XCoord, y: YCoord, txt: List[Text])
+  case TextNode(x: XCoord, y: YCoord, txt: List[Text], semantic: Option[Semantic] = None)
   case BoxNode(
     x: XCoord, y: YCoord, width: Int, height: Int,
-    children: List[VNode], style: Style, chars: BorderChars
+    children: List[VNode], style: Style = Style(),
+    chars: BorderChars = BorderChars.sharp,
+    semantic: Option[Semantic] = None
   )
   case InputNode(
     x: XCoord, y: YCoord, prompt: String, style: Style,
-    cursor: Int = -1, lineWidth: Int = 0, prefixLength: Int = 0
+    cursor: Int = -1, lineWidth: Int = 0, prefixLength: Int = 0,
+    semantic: Option[Semantic] = None
   )
 ```
 
@@ -64,6 +67,9 @@ A few invariants:
 - **A tab is four cells wide.** It is drawn as four spaces, not up to a
   tab stop, and `WCWidth.stringWidth` counts it so. Other control
   characters are dropped.
+- **`semantic` is never drawn.** It says what a node means, for example "a
+  focused button labelled Save", so that tests can
+  [find it](testing.md#finding-elements-by-role-and-label).
 
 > File: `modules/termflow-screen/src/main/scala/termflow/tui/vdom.scala`.
 

@@ -9,8 +9,8 @@ class TabsSpec extends AnyFunSuite:
   given Theme = Theme.dark
 
   private def textOf(node: VNode): String = node match
-    case TextNode(_, _, runs) => runs.map(_.txt).mkString
-    case _                    => fail(s"expected TextNode, got $node")
+    case TextNode(_, _, runs, _) => runs.map(_.txt).mkString
+    case _                       => fail(s"expected TextNode, got $node")
 
   test("renders one cell per tab plus separators") {
     val node = Tabs(Seq("Home", "Work", "Notes"), activeIndex = 0)
@@ -29,7 +29,7 @@ class TabsSpec extends AnyFunSuite:
   test("focused-but-inactive tab uses primary colour and bold") {
     val node = Tabs(Seq("A", "B"), activeIndex = 0, focusedIndex = 1)
     node match
-      case TextNode(_, _, runs) =>
+      case TextNode(_, _, runs, _) =>
         // Run 0 = active "[ A ]", run 1 = separator, run 2 = focused " B "
         val focusedRun = runs(2)
         assert(focusedRun.style.bold, "focused tab label should be bold")
@@ -72,7 +72,7 @@ class TabsSpec extends AnyFunSuite:
   test("Tabs is positioned at the supplied coordinate") {
     val node = Tabs(Seq("X"), activeIndex = 0, at = Coord(10.x, 4.y))
     node match
-      case TextNode(x, y, _) =>
+      case TextNode(x, y, _, _) =>
         assert(x.value == 10)
         assert(y.value == 4)
       case _ => fail("expected TextNode")

@@ -281,21 +281,21 @@ class MultiLineInputSpec extends AnyFunSuite:
     do
       val s = MultiLineInput.State(lines = Vector(prefix + control + suffix), cursorCol = prefix.length)
       MultiLineInput.render(s, width = 10, height = 1) match
-        case List(TextNode(_, _, segments)) =>
+        case List(TextNode(_, _, segments, _)) =>
           assert(segments(1) == Text(" ", summon[Theme].inverse))
           assert(WCWidth.stringWidth(segments.map(_.txt).mkString) == 10)
         case other => fail(s"expected one TextNode, got $other")
 
   private def rows(s: MultiLineInput.State, width: Int): List[String] =
     MultiLineInput.render(s, width, height = 5).map {
-      case TextNode(_, _, segments) => segments.map(_.txt).mkString
-      case other                    => fail(s"expected a TextNode, got $other")
+      case TextNode(_, _, segments, _) => segments.map(_.txt).mkString
+      case other                       => fail(s"expected a TextNode, got $other")
     }
 
   /** Cell of the reverse-video cursor on the first row. */
   private def cursorCell(s: MultiLineInput.State, width: Int): Int =
     MultiLineInput.render(s, width, height = 5).head match
-      case TextNode(_, _, before :: Text(" " | "a" | "b" | "c", style) :: _) if style == summon[Theme].inverse =>
+      case TextNode(_, _, before :: Text(" " | "a" | "b" | "c", style) :: _, _) if style == summon[Theme].inverse =>
         WCWidth.stringWidth(before.txt)
       case other => fail(s"expected a cursor row, got $other")
 

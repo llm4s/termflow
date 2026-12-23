@@ -48,8 +48,8 @@ class LogViewSpec extends AnyFunSuite:
     assert(LogView.truncateLine("a\tb", width = 5) == "a   …")
     assert(LogView.displayLineCount(Seq("a\tb"), width = 5, wrap = true) == 2)
     LogView(Seq("x", "a\tb"), width = 5, height = 2).map {
-      case TextNode(_, _, segments) => segments.map(_.txt).mkString
-      case other                    => fail(s"expected a TextNode, got $other")
+      case TextNode(_, _, segments, _) => segments.map(_.txt).mkString
+      case other                       => fail(s"expected a TextNode, got $other")
     } match
       case rows => assert(rows == List("a    ", "b"))
   }
@@ -116,13 +116,13 @@ class LogViewSpec extends AnyFunSuite:
       at = Coord(2.x, 4.y)
     )
     assert(nodes.length == 3)
-    val ys = nodes.map { case TextNode(_, y, _) => y.value; case _ => fail() }
+    val ys = nodes.map { case TextNode(_, y, _, _) => y.value; case _ => fail() }
     assert(ys == List(4, 5, 6))
   }
 
   test("apply pads the top of the viewport when the buffer is shorter than height") {
     val nodes = LogView(lines = Seq("only"), width = 10, height = 3)
-    val texts = nodes.map { case TextNode(_, _, runs) => runs.map(_.txt).mkString; case _ => fail() }
+    val texts = nodes.map { case TextNode(_, _, runs, _) => runs.map(_.txt).mkString; case _ => fail() }
     assert(texts == List("", "", "only"))
   }
 
@@ -134,7 +134,7 @@ class LogViewSpec extends AnyFunSuite:
     val custom = Style(fg = Color.Red, bold = true)
     val nodes  = LogView(Seq("hello"), width = 10, height = 1, style = Some(custom))
     nodes.head match
-      case TextNode(_, _, runs) =>
+      case TextNode(_, _, runs, _) =>
         assert(runs.head.style == custom)
       case _ => fail()
   }
@@ -142,7 +142,7 @@ class LogViewSpec extends AnyFunSuite:
   // ---- only the needed lines are wrapped ----------------------------------
 
   private def rowTexts(nodes: List[VNode]): Vector[String] =
-    nodes.map { case TextNode(_, _, runs) => runs.map(_.txt).mkString; case _ => fail() }.toVector
+    nodes.map { case TextNode(_, _, runs, _) => runs.map(_.txt).mkString; case _ => fail() }.toVector
 
   private val pieces = Vector("a", "bc ", "中", "🎉", "e\u0301", "\u0301", "\u200d", "\u0007", "\ud83c", "long word ")
 

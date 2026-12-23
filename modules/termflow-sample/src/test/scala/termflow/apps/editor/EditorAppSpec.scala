@@ -5,6 +5,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import termflow.testkit.KeySim
 import termflow.testkit.TuiTestDriver
 import termflow.tui.KeyDecoder.InputKey
+import termflow.tui.Semantic
 import termflow.tui.Sub
 
 import java.nio.file.Files
@@ -238,6 +239,8 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(m1.focus == EditorApp.Focus.Menu)
     val m2 = step(m1, KeySim.Escape)
     assert(m2.focus == EditorApp.Focus.Editor)
+    def textFocused(m: EditorApp.Model) = Semantic.of(EditorApp.App.view(m)).map(_.focused)
+    assert(List(m, m1, m2).map(textFocused) == List(List(true), List(false), List(true)))
 
   test("Menu File → New picks the Msg via MenuBar.handleKey and creates a buffer"):
     val m  = freshModel

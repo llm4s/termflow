@@ -43,7 +43,8 @@ object Button:
         "[ ".text(fg = fg),
         Text(label, Style(fg = fg, bold = focused)),
         " ]".text(fg = fg)
-      )
+      ),
+      semantic = Some(Semantic(Role.Button, label, focused = focused))
     )
 
   /** Natural width of a button rendering `label`. */

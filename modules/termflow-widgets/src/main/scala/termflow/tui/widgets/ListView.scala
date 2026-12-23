@@ -193,11 +193,27 @@ object ListView:
         TextNode(
           at.x,
           rowY,
-          List(Text(prefix, style), Text(padded, style))
+          List(Text(prefix, style), Text(padded, style)),
+          semantic = Some(
+            Semantic(
+              Role.ListItem,
+              content,
+              selected = isSelected,
+              position = Some((itemIdx + 1, state.size))
+            )
+          )
         )
     }.toList
 
-    BoxNode(at.x, at.y, width, vis, children = children, style = Style())
+    BoxNode(
+      at.x,
+      at.y,
+      width,
+      vis,
+      children = children,
+      style = Style(),
+      semantic = Some(Semantic(Role.List, focused = focused))
+    )
 
   /** Width of a rendered list with the given `lineWidth`. Mirrors [[view]]. */
   def width(lineWidth: Int): Int = math.max(3, lineWidth)

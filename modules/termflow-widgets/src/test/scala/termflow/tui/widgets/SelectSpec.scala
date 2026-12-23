@@ -188,7 +188,7 @@ class SelectSpec extends AnyFunSuite:
   test("Select.view header fits wide values to the width in display cells"):
     def header(value: String, lineWidth: Int): String =
       Select.view(Select.State.of(Vector(value)), lineWidth = lineWidth) match
-        case BoxNode(_, _, _, _, TextNode(_, _, runs) :: Nil, _, _) => runs.map(_.txt).mkString
-        case other                                                  => fail(s"unexpected node: $other")
+        case BoxNode(_, _, _, _, TextNode(_, _, runs, _) :: Nil, _, _, _) => runs.map(_.txt).mkString
+        case other                                                        => fail(s"unexpected node: $other")
     assert(header("中文", lineWidth = 8) == "▾ 中文  ")
     assert(header("🎉🎉🎉", lineWidth = 7) == "▾ 🎉🎉 ")

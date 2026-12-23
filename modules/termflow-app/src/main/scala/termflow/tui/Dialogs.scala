@@ -64,7 +64,7 @@ object Dialogs:
     val height     = math.max(7, 4 + body.size)
 
     // Local coords inside the overlay: (1.x, 1.y) is the overlay's top-left.
-    val box       = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box       = dialogBox(title, width, height, Option.when(body.nonEmpty)(body.mkString("\n")), buttons(choices))
     val titleNode = TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
     val bodyNodes: List[VNode] =
       body.zipWithIndex.map { case (line, i) =>
@@ -145,7 +145,12 @@ object Dialogs:
     val width      = math.max(40, math.max(titleLen, math.max(promptLen, math.max(actionsLen, minInner + 4))))
     val height     = 8 // top + title + blank + label + input + blank + actions + bottom
 
-    val box        = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box = dialogBox(
+      title,
+      width,
+      height,
+      children = Semantic(Role.TextField, prompt, Some(value)) :: buttons(choices)
+    )
     val titleNode  = TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
     val promptNode = TextNode(XCoord(3), YCoord(3), List(Text(prompt, Style(fg = theme.foreground))))
     val inputNode: InputNode = VNode.InputNode(
@@ -168,27 +173,6 @@ object Dialogs:
       inputCapture = InputCapture.Modal
     )
 
-  /**
-   * Centred list-select dialog. Renders a scrollable list of items with
-   * the selected row highlighted in the theme's primary palette plus an
-   * OK / Cancel action row.
-   *
-   * Apps drive arrow-key navigation by updating `selectedIndex` in their
-   * own model and re-rendering. The helper handles viewport scrolling so
-   * the selection always stays visible — selecting an item below the
-   * fold scrolls the list down.
-   *
-   * @param title         Title rendered on the top border.
-   * @param items         Items to render. Each is shown via its `toString`
-   *                      unless `render` is supplied.
-   * @param selectedIndex Index of the highlighted row.
-   * @param okFocused     Action-button focus.
-   * @param maxVisible    Number of list rows visible at once. Defaults to 8.
-   * @param render        Display function for an item.
-   * @param okLabel       Label for the confirm button.
-   * @param cancelLabel   Label for the cancel button.
-   * @param position      Anchor (default [[OverlayPosition.Centered]]).
-   */
   /**
    * Layout descriptor for a `listSelect` dialog. Apps wiring mouse
    * hit-testing should use this to map a click row to an item index
@@ -235,6 +219,27 @@ object Dialogs:
         math.max(0, math.min(maxTop, raw))
     (visible, anchor)
 
+  /**
+   * Centred list-select dialog. Renders a scrollable list of items with
+   * the selected row highlighted in the theme's primary palette plus an
+   * OK / Cancel action row.
+   *
+   * Apps drive arrow-key navigation by updating `selectedIndex` in their
+   * own model and re-rendering. The helper handles viewport scrolling so
+   * the selection always stays visible — selecting an item below the
+   * fold scrolls the list down.
+   *
+   * @param title         Title rendered on the top border.
+   * @param items         Items to render. Each is shown via its `toString`
+   *                      unless `render` is supplied.
+   * @param selectedIndex Index of the highlighted row.
+   * @param okFocused     Action-button focus.
+   * @param maxVisible    Number of list rows visible at once. Defaults to 8.
+   * @param render        Display function for an item.
+   * @param okLabel       Label for the confirm button.
+   * @param cancelLabel   Label for the cancel button.
+   * @param position      Anchor (default [[OverlayPosition.Centered]]).
+   */
   def listSelect[A](
     title: String,
     items: Seq[A],
@@ -262,7 +267,17 @@ object Dialogs:
     val width      = math.max(40, math.max(titleLen, math.max(actionsLen, itemLen)))
     val height     = 5 + visible
 
-    val box = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box = dialogBox(
+      title,
+      width,
+      height,
+      children = listOf(
+        items.slice(anchor, anchor + visible).map(render),
+        anchor,
+        clampedSelectedIndex,
+        items.size
+      ) :: buttons(choices)
+    )
     val titleNode =
       TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
 
@@ -309,8 +324,8 @@ object Dialogs:
    *
    * @param title    Title rendered on the top border.
    * @param actions  Action items. Exactly one should have
-   *                 `focused = true`; if none are focused, the first row
-   *                 still renders as the selection-target style.
+   *                 `focused = true`; if none are focused, no row is
+   *                 highlighted.
    * @param position Anchor (default [[OverlayPosition.Centered]]).
    */
   def actionList(
@@ -323,7 +338,7 @@ object Dialogs:
     val width    = math.max(30, math.max(titleLen, itemLen))
     val height   = 4 + math.max(1, actions.size)
 
-    val box       = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box       = dialogBox(title, width, height, children = buttons(actions))
     val titleNode = TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
 
     val rows: List[VNode] =
@@ -517,7 +532,18 @@ object Dialogs:
     val width  = math.max(50, math.max(titleLen, math.max(pathLen, math.max(actionsLen, itemLen))))
     val height = 6 + visible
 
-    val box = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box = dialogBox(
+      title,
+      width,
+      height,
+      Some(currentPath.toString),
+      listOf(
+        entries.slice(anchor, anchor + visible).map(_.displayName),
+        anchor,
+        clampedSelectedIndex,
+        entries.size
+      ) :: buttons(choices)
+    )
     val titleNode =
       TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
 
@@ -700,7 +726,7 @@ object Dialogs:
     val width        = math.max(40, math.max(titleLen, math.max(bodyLen, actionsLen)))
     val height       = if choices.isEmpty then 5 else 7
 
-    val box = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box = dialogBox(title, width, height, Some(body), buttons(choices))
     val titleNode =
       TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
     val statusNode =
@@ -729,6 +755,35 @@ object Dialogs:
 
   /** Box width needed for a title on the top border: `┌─ title ┐`. */
   private[tui] def titleWidth(title: String): Int = WCWidth.stringWidth(title) + 5
+
+  /**
+   * Border of a modal dialog. It carries the [[Semantic]] of the whole dialog,
+   * because the rows are siblings of the box and the buttons share one node.
+   */
+  private[tui] def dialogBox(
+    title: String,
+    width: Int,
+    height: Int,
+    value: Option[String] = None,
+    children: List[Semantic] = Nil
+  )(using Theme): VNode =
+    val semantic = Semantic(Role.Dialog, title, value, focused = true, children = children)
+    Theme.box(XCoord(1), YCoord(1), width, height, semantic = Some(semantic))
+
+  private def buttons(choices: List[Choice]): List[Semantic] =
+    choices.map(c => Semantic(Role.Button, c.label, focused = c.focused))
+
+  /** A list whose visible rows are `labels`, the first being item `anchor` of `total`. */
+  private def listOf(labels: Seq[String], anchor: Int, selected: Int, total: Int): Semantic =
+    val items = labels.toList.zipWithIndex.map { (label, i) =>
+      Semantic(
+        Role.ListItem,
+        label,
+        selected = anchor + i == selected,
+        position = Some((anchor + i + 1, total))
+      )
+    }
+    Semantic(Role.List, children = items)
 
   private def choiceWidth(choices: List[Choice]): Int =
     if choices.isEmpty then 0

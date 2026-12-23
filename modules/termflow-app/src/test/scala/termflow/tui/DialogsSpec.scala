@@ -10,6 +10,64 @@ class DialogsSpec extends AnyFunSuite:
 
   given Theme = Theme.dark
 
+  // --- semantics -----------------------------------------------------------
+
+  private def semanticOf(o: Overlay): Semantic =
+    Semantic.of(RootNode(80, 24, Nil, None, overlays = List(o))) match
+      case List(dialog) => dialog
+      case other        => fail(s"expected one dialog, got $other")
+
+  private def button(label: String, focused: Boolean) = Semantic(Role.Button, label, focused = focused)
+
+  test("message and confirm describe the dialog, its text and its buttons"):
+    assert(
+      semanticOf(Dialogs.confirm("Delete it?")) ==
+        Semantic(
+          Role.Dialog,
+          "Confirm",
+          Some("Delete it?"),
+          focused = true,
+          children = List(button("Yes", focused = false), button("No", focused = true))
+        )
+    )
+
+  test("textInput describes its field and buttons"):
+    assert(
+      semanticOf(Dialogs.textInput("Login", "User:", "alice")).children ==
+        List(
+          Semantic(Role.TextField, "User:", Some("alice")),
+          button("OK", focused = true),
+          button("Cancel", focused = false)
+        )
+    )
+
+  test("listSelect describes the visible rows with their real positions"):
+    val list = semanticOf(
+      Dialogs.listSelect("Pick", (1 to 20).map(i => s"i$i"), selectedIndex = 9, maxVisible = 3)
+    ).children.head
+    assert(list.role == Role.List)
+    assert(list.children.map(_.label) == List("i9", "i10", "i11"))
+    assert(list.children.map(_.position) == List(Some((9, 20)), Some((10, 20)), Some((11, 20))))
+    assert(list.children.map(_.selected) == List(false, true, false))
+
+  test("fileDialog describes the path and the entries"):
+    val entries = Vector(Dialogs.FileEntry.Parent, Dialogs.FileEntry.File("a.txt", 3L))
+    val dialog  = semanticOf(Dialogs.fileDialog("Open", java.nio.file.Path.of("dir"), entries, selectedIndex = 1))
+    assert(dialog.value.contains("dir"))
+    assert(dialog.children.head.children.map(s => (s.label, s.selected)) == List(("..", false), ("a.txt", true)))
+    assert(dialog.children.tail == List(button("Open", focused = true), button("Cancel", focused = false)))
+
+  test("actionList, waiting and the keymap help describe themselves"):
+    val actions = semanticOf(Dialogs.actionList("Do", List(Dialogs.Choice("Copy", true), Dialogs.Choice("Cut", false))))
+    assert(actions.children == List(button("Copy", focused = true), button("Cut", focused = false)))
+
+    val waiting = semanticOf(Dialogs.waiting("Busy", "Loading", tick = 0L, cancelLabel = Some("Stop")))
+    assert(waiting.value.contains("Loading"))
+    assert(waiting.children == List(button("Stop", focused = true)))
+
+    val help = semanticOf(KeymapHelp.overlay("Keys", ChordKeymap[Int](Map.empty), _.toString))
+    assert(help == Semantic(Role.Dialog, "Keys", focused = true))
+
   test("Dialogs.confirm produces a centred modal overlay") {
     val o = Dialogs.confirm("Delete file?")
     assert(o.position == OverlayPosition.Centered)
@@ -450,7 +508,7 @@ class DialogsSpec extends AnyFunSuite:
   /** Visible text must end left of the right border column. */
   private def assertInsideBox(o: Overlay): Unit =
     o.children.foreach {
-      case TextNode(x, _, runs) =>
+      case TextNode(x, _, runs, _) =>
         val text = runs.map(_.txt).mkString
         val end  = x.value + WCWidth.stringWidth(text) - 1
         assert(end < o.width, s"[$text] ends at column $end of a ${o.width}-column dialog")
@@ -525,6 +583,6 @@ class DialogsSpec extends AnyFunSuite:
     sb.toString
 
   private def walk(v: VNode, sb: StringBuilder): Unit = v match
-    case TextNode(_, _, runs)                => runs.foreach(t => sb.append(t.txt))
-    case BoxNode(_, _, _, _, children, _, _) => children.foreach(walk(_, sb))
-    case _                                   => ()
+    case TextNode(_, _, runs, _)                => runs.foreach(t => sb.append(t.txt))
+    case BoxNode(_, _, _, _, children, _, _, _) => children.foreach(walk(_, sb))
+    case _                                      => ()

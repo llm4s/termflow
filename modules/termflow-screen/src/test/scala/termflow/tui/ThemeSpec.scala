@@ -95,7 +95,7 @@ class ThemeSpec extends AnyFunSuite:
     given Theme = Theme.rounded
     val box     = Theme.box(XCoord(2), YCoord(3), 10, 4)
     box match
-      case b @ VNode.BoxNode(_, _, _, _, _, _, _) =>
+      case b @ VNode.BoxNode(_, _, _, _, _, _, _, _) =>
         assert(b.chars == BorderChars.rounded)
         assert(b.style.fg == Theme.rounded.border)
         assert(b.style.border)
@@ -106,6 +106,6 @@ class ThemeSpec extends AnyFunSuite:
     val redStyle = Style(border = true, fg = Color.Red)
     val box      = Theme.box(XCoord(1), YCoord(1), 4, 4, style = redStyle)
     box match
-      case b @ VNode.BoxNode(_, _, _, _, _, _, _) =>
+      case b @ VNode.BoxNode(_, _, _, _, _, _, _, _) =>
         assert(b.style.fg == Color.Red, "explicit fg must not be overridden by theme.border")
       case _ => fail("expected BoxNode")

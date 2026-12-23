@@ -32,8 +32,8 @@ class TreeSpec extends AnyFunSuite:
   )
 
   private def textsOf(nodes: List[VNode]): List[String] = nodes.map {
-    case TextNode(_, _, runs) => runs.map(_.txt).mkString
-    case other                => fail(s"expected TextNode, got $other")
+    case TextNode(_, _, runs, _) => runs.map(_.txt).mkString
+    case other                   => fail(s"expected TextNode, got $other")
   }
 
   // ---- visibleRows --------------------------------------------------------
@@ -91,8 +91,8 @@ class TreeSpec extends AnyFunSuite:
       render = (_: Node).name
     )
     val styles = nodes.map {
-      case TextNode(_, _, runs) => runs.head.style
-      case _                    => fail("expected TextNode")
+      case TextNode(_, _, runs, _) => runs.head.style
+      case _                       => fail("expected TextNode")
     }
     assert(!styles(0).bold, "non-selected row stays unbold")
     assert(styles(1).bold, "selected row is bold")
@@ -106,8 +106,8 @@ class TreeSpec extends AnyFunSuite:
       render = (_: Node).name
     )
     nodes.foreach {
-      case TextNode(_, _, runs) => assert(!runs.head.style.bold)
-      case _                    => fail("expected TextNode")
+      case TextNode(_, _, runs, _) => assert(!runs.head.style.bold)
+      case _                       => fail("expected TextNode")
     }
   }
 
@@ -119,8 +119,8 @@ class TreeSpec extends AnyFunSuite:
       render = (_: Node).name,
       at = Coord(5.x, 9.y)
     )
-    val ys = nodes.map { case TextNode(_, y, _) => y.value; case _ => fail() }
-    val xs = nodes.map { case TextNode(x, _, _) => x.value; case _ => fail() }
+    val ys = nodes.map { case TextNode(_, y, _, _) => y.value; case _ => fail() }
+    val xs = nodes.map { case TextNode(x, _, _, _) => x.value; case _ => fail() }
     assert(ys == List(9, 10))
     assert(xs.forall(_ == 5))
   }

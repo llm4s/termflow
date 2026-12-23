@@ -35,7 +35,7 @@ and the [Hello, World tutorial](https://llm4s.github.io/termflow/tut/01-hello-wo
 To poke at the bundled samples:
 
 ```bash
-sbt hubDemo            # menu launcher for ~22 sample apps
+sbt hubDemo            # menu launcher for 9 sample apps
 ```
 
 The full demo list lives in

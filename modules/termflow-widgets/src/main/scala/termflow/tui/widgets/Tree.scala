@@ -28,6 +28,8 @@ import termflow.tui.*
  *     [[Tree.Children.id]] (a stable key) and a `Set[Id]` of expanded
  *     ids. Re-using the same id across frames is what keeps state
  *     stable as the tree changes shape.
+ *   - **Scrolling.** Pass `height` to draw only that many rows. The app
+ *     keeps a `scrollOffset` and updates it with [[Tree.scrollToSelected]].
  *
  * ## Example
  *
@@ -112,6 +114,9 @@ object Tree:
    * @param render        Label for a node.
    * @param at            Top-left cell of the first row.
    * @param indentWidth   Cells added per depth level (default 2).
+   * @param height        Most rows to draw. The default draws them all.
+   * @param scrollOffset  Visible-row index of the first row drawn, clamped
+   *                      to the valid range. See [[scrollToSelected]].
    */
   def apply[A, Id](
     roots: Vector[A],
@@ -119,11 +124,14 @@ object Tree:
     selectedIndex: Int,
     render: A => String,
     at: Coord = Coord(XCoord(1), YCoord(1)),
-    indentWidth: Int = 2
+    indentWidth: Int = 2,
+    height: Int = Int.MaxValue,
+    scrollOffset: Int = 0
   )(using c: Children[A, Id], theme: Theme): List[VNode] =
-    val rows = visibleRows(roots, expanded)
-    rows.zipWithIndex.toList.map { case (row, i) =>
-      val isSelected = i == selectedIndex
+    val rows  = visibleRows(roots, expanded)
+    val first = ScrollBar.clampOffset(scrollOffset, height, rows.size)
+    rows.drop(first).take(height).zipWithIndex.toList.map { case (row, i) =>
+      val isSelected = first + i == selectedIndex
       val style =
         if isSelected then Style(fg = theme.background, bg = theme.primary, bold = true)
         else Style(fg = theme.foreground)
@@ -134,6 +142,19 @@ object Tree:
         else collapsedFor()
       TextNode(at.x, at.y + i, List(Text(s"$pad$marker${render(row.node)}", style)))
     }
+
+  /**
+   * The scroll offset nearest to `scrollOffset` at which the selected row is
+   * drawn. Call it in `update` after the selection, the expanded set or the
+   * height changes, and pass the result to [[apply]] and [[hitTest]].
+   *
+   * @param rowCount Number of rows returned by [[visibleRows]].
+   */
+  def scrollToSelected(scrollOffset: Int, selectedIndex: Int, height: Int, rowCount: Int): Int =
+    val offset =
+      if selectedIndex < 0 then scrollOffset
+      else math.max(selectedIndex - math.max(1, height) + 1, math.min(selectedIndex, scrollOffset))
+    ScrollBar.clampOffset(offset, height, rowCount)
 
   // `[+] ` / `[-] ` are unambiguous click targets that survive any font / locale
   // combo. Leaves get four spaces so the label column lines up across rows.
@@ -163,9 +184,11 @@ object Tree:
    * The chevron region is the column span occupied by the `[+] ` /
    * `[-] ` glyph (skipped for leaves since they have no toggle). Apps
    * pre-compute `rows = Tree.visibleRows(...)` once per frame and pass
-   * it in alongside the same `at` / `indentWidth` they used to render.
+   * it in alongside the same `at` / `indentWidth` / `height` /
+   * `scrollOffset` they used to render.
    *
-   * Returns `None` for clicks outside any rendered row.
+   * The `rowIndex` in the result is an index into `rows`, also when the
+   * tree is scrolled. Returns `None` for clicks outside any rendered row.
    *
    * @param rows         Row list returned by [[visibleRows]].
    * @param at           Top-left of the first row (mirrors the
@@ -175,6 +198,8 @@ object Tree:
    * @param row          Click row (1-based, absolute).
    * @param labelLength  Maximum label width for the click target.
    *                     Pass `Int.MaxValue` if rows can be any length.
+   * @param height       Most rows drawn (mirrors the rendering call).
+   * @param scrollOffset First row drawn (mirrors the rendering call).
    */
   def hitTest[A](
     rows: Vector[Row[A]],
@@ -182,10 +207,13 @@ object Tree:
     indentWidth: Int,
     col: Int,
     row: Int,
-    labelLength: Int = Int.MaxValue
+    labelLength: Int = Int.MaxValue,
+    height: Int = Int.MaxValue,
+    scrollOffset: Int = 0
   ): Option[HitResult] =
-    val rowIdx = row - at.y.value
-    if rowIdx < 0 || rowIdx >= rows.size then None
+    val line   = row - at.y.value
+    val rowIdx = ScrollBar.clampOffset(scrollOffset, height, rows.size) + line
+    if line < 0 || line >= height || rowIdx >= rows.size then None
     else
       val r           = rows(rowIdx)
       val rowLeft     = at.x.value
@@ -194,9 +222,8 @@ object Tree:
       val markerLen   = if r.hasChildren then expandedFor().length else leafFor().length
       val markerRight = markerLeft + markerLen - 1
       val labelLeft   = markerLeft + markerLen
-      val labelRight  = labelLeft + math.max(0, labelLength) - 1
       if r.hasChildren && col >= markerLeft && col <= markerRight then Some(HitResult.Chevron(rowIdx))
-      else if col >= labelLeft && col <= labelRight then Some(HitResult.Label(rowIdx))
+      else if col >= labelLeft && col - labelLeft < labelLength then Some(HitResult.Label(rowIdx))
       else None
 
   /** Cell width of a tree row at `depth` carrying the given label. */

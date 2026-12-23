@@ -210,6 +210,22 @@ widgets.Tree.hitTest(rows, at = Coord(2.x, 2.y), indentWidth = 2, col, row) matc
   case None                                      => /* miss */
 ```
 
+By default `Tree` draws every row. For a tree that can be taller than the
+screen, pass `height`, and keep a `scrollOffset` in the model. Update it
+whenever the selection, the expanded set or the height changes:
+
+```scala
+// In update
+val rows   = widgets.Tree.visibleRows(roots, m.expanded)
+val offset = widgets.Tree.scrollToSelected(m.scrollOffset, m.selected, height = 20, rows.size)
+
+// In view
+widgets.Tree(roots, m.expanded, m.selected, _.name, height = 20, scrollOffset = m.scrollOffset)
+```
+
+Pass the same `height` and `scrollOffset` to `hitTest`. The index it returns
+counts from the first row of the tree, not of the window.
+
 ### LogView
 
 Stateless line-buffer viewer. The app owns the `Vector[String]`

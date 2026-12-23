@@ -77,8 +77,12 @@ object FileTreeApp:
     selectedIndex: Int,
     width: Int,
     height: Int,
-    input: Sub[Msg]
+    input: Sub[Msg],
+    scrollOffset: Int = 0
   ):
+    /** Rows between the help line and the status line, as laid out in `viewRender`. */
+    def treeHeight: Int = math.max(10, height) - 6
+
     /** The visible tree built from the current expanded set + cache. */
     def visibleTree: FsNode = buildVisibleTree(root, expanded, childrenCache)
 
@@ -172,7 +176,16 @@ object FileTreeApp:
   private def routeMouse(m: Model, e: MouseEvent): Model = e match
     case MouseEvent.Press(_, col, row, _) =>
       val rows = m.visibleRows
-      Tree.hitTest(rows, treeOrigin, indentWidth, col, row, labelLength = 64) match
+      Tree.hitTest(
+        rows,
+        treeOrigin,
+        indentWidth,
+        col,
+        row,
+        labelLength = 64,
+        height = m.treeHeight,
+        scrollOffset = m.scrollOffset
+      ) match
         case Some(Tree.HitResult.Chevron(idx)) =>
           val target = rows(idx).node
           val key    = target.path.toAbsolutePath.toString
@@ -187,7 +200,7 @@ object FileTreeApp:
 
   def step(m: Model, msg: Msg): Model =
     import KeyDecoder.InputKey.*
-    msg match
+    val next = msg match
       case Msg.Quit        => m
       case Msg.KeyError(_) => m
       case Msg.KeyPressed(k) =>
@@ -198,6 +211,9 @@ object FileTreeApp:
           case ArrowLeft                         => collapseOrAscend(m)
           case Mouse(e)                          => routeMouse(m, e)
           case _                                 => m
+    next.copy(scrollOffset =
+      Tree.scrollToSelected(next.scrollOffset, next.selectedIndex, next.treeHeight, next.visibleRows.size)
+    )
 
   // ---- View ---------------------------------------------------------------
 
@@ -253,7 +269,9 @@ object FileTreeApp:
       selectedIndex = m.selectedIndex,
       render = (n: FsNode) => labelFor(n, m.root),
       at = treeOrigin,
-      indentWidth = indentWidth
+      indentWidth = indentWidth,
+      height = m.treeHeight,
+      scrollOffset = m.scrollOffset
     )
 
     val detailsLines: List[VNode] = details(m) match

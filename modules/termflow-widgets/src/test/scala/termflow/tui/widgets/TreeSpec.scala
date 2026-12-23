@@ -138,6 +138,60 @@ class TreeSpec extends AnyFunSuite:
     assert(texts(1).startsWith("    "), s"expected 4-space indent, got: '${texts(1)}'")
   }
 
+  // ---- scrolling ----------------------------------------------------------
+
+  private val longTree: Vector[Node] = Vector.tabulate(100)(i => Leaf(s"n$i"))
+
+  private def window(selectedIndex: Int, height: Int, scrollOffset: Int): List[VNode] =
+    Tree(
+      longTree,
+      Set.empty[String],
+      selectedIndex,
+      (_: Node).name,
+      at = Coord(1.x, 5.y),
+      height = height,
+      scrollOffset = scrollOffset
+    )
+
+  test("height limits the nodes to a window that starts at scrollOffset") {
+    val nodes = window(selectedIndex = 41, height = 3, scrollOffset = 40)
+    assert(textsOf(nodes).map(_.trim) == List("n40", "n41", "n42"))
+    val drawn = nodes.collect { case TextNode(_, y, runs, _) => (y.value, runs.head.style.bold) }
+    assert(drawn == List((5, false), (6, true), (7, false)))
+  }
+
+  test("a scrollOffset out of range is clamped, for drawing and for clicks") {
+    val rows = Tree.visibleRows(longTree, Set.empty[String])
+    List((-5, 0), (500, 97)).foreach { (offset, first) =>
+      assert(textsOf(window(-1, height = 3, scrollOffset = offset)).head.trim == s"n$first")
+      val hit = Tree.hitTest(rows, Coord(1.x, 5.y), 2, col = 6, row = 5, height = 3, scrollOffset = offset)
+      assert(hit.contains(Tree.HitResult.Label(first)))
+    }
+    assert(window(-1, height = 0, scrollOffset = 0).isEmpty)
+  }
+
+  test("scrollToSelected keeps the selected row in the window and scrolls no further than needed") {
+    val down = (0 until 100).toList
+    val offsets = (down ++ down.reverse).scanLeft((0, 0)) { case ((_, offset), selected) =>
+      (selected, Tree.scrollToSelected(offset, selected, height = 10, rowCount = 100))
+    }
+    offsets.foreach { (selected, offset) =>
+      assert(offset <= selected && selected < offset + 10, s"row $selected is outside the window at $offset")
+    }
+    assert(Tree.scrollToSelected(20, 25, height = 10, rowCount = 100) == 20, "already visible")
+    assert(Tree.scrollToSelected(90, 3, height = 10, rowCount = 5) == 0, "rows were collapsed")
+    assert(Tree.scrollToSelected(20, -1, height = 10, rowCount = 100) == 20, "no selection")
+  }
+
+  test("hitTest maps a click to the row drawn there and ignores rows outside the window") {
+    val rows            = Tree.visibleRows(longTree, Set.empty[String])
+    def click(row: Int) = Tree.hitTest(rows, Coord(1.x, 5.y), 2, col = 6, row, height = 3, scrollOffset = 40)
+    assert(click(row = 5).contains(Tree.HitResult.Label(40)))
+    assert(click(row = 7).contains(Tree.HitResult.Label(42)))
+    assert(click(row = 4).isEmpty)
+    assert(click(row = 8).isEmpty)
+  }
+
   // ---- companions ---------------------------------------------------------
 
   test("Tree.rowWidth = depth*indent + marker + label") {

@@ -78,12 +78,9 @@ object Select:
     def withItems(items: Vector[A]): State[A] =
       copy(listState = listState.withItems(items))
 
-    /** Set the selected value by index (clamped). Keeps `open` unchanged. */
+    /** Set the selected value by index (clamped) and scroll to it. Keeps `open` unchanged. */
     def selectIndex(idx: Int): State[A] =
-      if isEmpty then this
-      else
-        val clamped = math.max(0, math.min(size - 1, idx))
-        copy(listState = listState.copy(selected = clamped))
+      copy(listState = ListView.moveTo(listState, idx))
 
   object State:
 

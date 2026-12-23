@@ -143,7 +143,7 @@ object ListView:
         case _                    => (state, None)
 
   /** Move selection to `target` (clamped) and adjust scroll offset so it stays visible. */
-  private def moveTo[A](state: State[A], target: Int): State[A] =
+  private[widgets] def moveTo[A](state: State[A], target: Int): State[A] =
     val vis     = math.max(1, state.visibleRows)
     val clamped = math.max(0, math.min(state.size - 1, target))
     val off =

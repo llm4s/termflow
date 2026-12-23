@@ -57,11 +57,11 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(m1.active == 1)
     assert(m1.buffers(1).path.isEmpty)
 
-  test("Ctrl+I (Ctrl-Tab) cycles to the next buffer"):
+  test("F4 cycles to the next buffer"):
     val m  = freshModel
     val m1 = step(m, KeySim.ctrl('N'))
     assert(m1.active == 1)
-    val m2 = step(m1, KeySim.ctrl('I'))
+    val m2 = step(m1, KeySim.f(4))
     assert(m2.active == 0)
 
   test("Ctrl+W on the only buffer leaves a fresh untitled buffer"):
@@ -171,6 +171,15 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     assert(!m5.activeBuffer.dirty)
     val onDisk = Files.readString(tmpDir.resolve("hello.txt"))
     assert(onDisk.contains("!"), s"expected file to contain edit '!', got: ${onDisk.take(60)}")
+
+  test("saving keeps the line endings of the file"):
+    val file = tmpDir.resolve("endings.txt")
+    for eol <- List("\r\n", "\n") do
+      Files.writeString(file, s"one${eol}two$eol")
+      val keys = List(KeySim.ctrl('O'), InputKey.Paste(file.toString), KeySim.Enter, KeySim.char('!'), KeySim.ctrl('S'))
+      val m    = keys.foldLeft(freshModel)(step)
+      assert(!m.activeBuffer.dirty)
+      assert(Files.readString(file) == s"one${eol}two$eol!")
 
   // ---- Quit handling ------------------------------------------------------
 

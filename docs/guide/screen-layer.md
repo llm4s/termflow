@@ -289,8 +289,9 @@ object BorderChars:
   val ascii:   BorderChars  // +-+|-+ — for terminals without unicode
 ```
 
-Capability-aware: when `Capabilities.unicode` is false, the renderer
-substitutes `ascii` automatically.
+The renderer does not substitute `ascii` by itself. See
+[Theming](theming.md#box-drawing-chars) for how to do it when
+`Capabilities.unicode` is false.
 
 > Files: `Theme.scala`, `BorderChars.scala`.
 

@@ -110,6 +110,23 @@ class HistorySpec extends AnyFunSuite:
     Files.deleteIfExists(parent)
     Files.deleteIfExists(tmp)
 
+  test("FileHistoryStore creates a file only its owner can read, and leaves the permissions of an existing one"):
+    import java.nio.file.Files
+    import java.nio.file.attribute.PosixFilePermissions
+    val dir  = Files.createTempDirectory("history-permissions")
+    val path = dir.resolve("hist.log")
+    try
+      assume(path.getFileSystem.supportedFileAttributeViews.contains("posix"))
+      FileHistoryStore(path).append("one")
+      assert(PosixFilePermissions.toString(Files.getPosixFilePermissions(path)) == "rw-------")
+      Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-r-----"))
+      FileHistoryStore(path).append("two")
+      assert(PosixFilePermissions.toString(Files.getPosixFilePermissions(path)) == "rw-r-----")
+      assert(FileHistoryStore(path).load() == Vector("one", "two"))
+    finally
+      Files.deleteIfExists(path)
+      Files.delete(dir)
+
   private def withHistoryFile(content: Array[Byte])(body: java.nio.file.Path => Assertion): Assertion =
     import java.nio.file.Files
     val path = Files.createTempFile("history-test", ".log")

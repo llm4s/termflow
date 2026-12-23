@@ -30,7 +30,7 @@ import scala.util.Try
  *   - `Ctrl+W`            — close current buffer, asking first if it has
  *                           unsaved changes (last-buffer close leaves an
  *                           empty untitled buffer)
- *   - `Ctrl+Tab`          — next buffer
+ *   - `F4`                — next buffer
  *   - `F2`                — focus the menu bar
  *   - `F3` or right-click — context menu for the current buffer; `Esc` or a
  *                           click outside closes it
@@ -54,7 +54,8 @@ object EditorApp:
     name: String,
     path: Option[Path],
     state: widgets.MultiLineInput.State,
-    dirty: Boolean
+    dirty: Boolean,
+    lineEnding: String = "\n"
   ):
     def label: String = (if dirty then "* " else "  ") + name
 
@@ -146,7 +147,9 @@ object EditorApp:
       val text  = Files.readString(path, StandardCharsets.UTF_8)
       val state = widgets.MultiLineInput.State.of(text)
       val name  = Option(path.getFileName).map(_.toString).getOrElse(path.toString)
-      Buffer(name, Some(path.toAbsolutePath), state, dirty = false)
+      // The first line decides for the whole file.
+      val lineEnding = if text.linesWithSeparators.nextOption().exists(_.endsWith("\r\n")) then "\r\n" else "\n"
+      Buffer(name, Some(path.toAbsolutePath), state, dirty = false, lineEnding)
     }.toEither.left.map(e => s"open failed: ${e.getClass.getSimpleName}")
 
   private def saveBuffer(b: Buffer): Either[String, Buffer] =
@@ -154,7 +157,7 @@ object EditorApp:
       case None => Left("untitled buffer — nothing to save (open a path first)")
       case Some(p) =>
         Try {
-          Files.writeString(p, b.state.text, StandardCharsets.UTF_8)
+          Files.writeString(p, b.state.lines.mkString(b.lineEnding), StandardCharsets.UTF_8)
           b.copy(dirty = false)
         }.toEither.left.map(e => s"save failed: ${e.getClass.getSimpleName}")
 
@@ -323,7 +326,7 @@ object EditorApp:
       case Ctrl('O') => StepResult.StayInModel(m.copy(dialog = Some(Dialog.OpenPath(Prompt.State()))))
       case Ctrl('S') => StepResult.StayInModel(saveActive(m))
       case Ctrl('W') => StepResult.StayInModel(requestClose(m))
-      case Ctrl('I') => StepResult.StayInModel(nextBuffer(m)) // Ctrl-Tab on most terminals
+      case F4        => StepResult.StayInModel(nextBuffer(m))
       case F2        => StepResult.StayInModel(m.copy(focus = Focus.Menu))
       case F3        => StepResult.StayInModel(openContextMenu(m, Rect(1, FirstBufferRow + m.active, 1, 1)))
       case Mouse(MouseEvent.Press(MouseButton.Right, col, row, _)) =>

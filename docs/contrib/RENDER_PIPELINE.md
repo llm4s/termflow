@@ -20,7 +20,7 @@ state events
 1. At most one render commit is active at a time.
 2. Rendering is latest-state wins; intermediate states can be dropped during bursts.
 3. Diff output includes cleanup for shrink cases (line tail and removed rows).
-4. Cursor visibility is runtime-owned (startup/shutdown/interrupt), not frame-owned.
+4. The renderer hides the terminal cursor while a frame has none, and writes that only when it changes. The runtime shows it again on shutdown and interrupt.
 5. Each frame writes one buffered ANSI payload from renderer perspective.
 6. Only changed runs of cells are written, each at an absolute position. A row that holds, or held, a glyph whose width terminals may disagree about (anything but ASCII, box drawing and block elements) is erased and redrawn whole.
 7. The screen is cleared only for the first frame, a frame of another size, and a repaint requested after a resize.

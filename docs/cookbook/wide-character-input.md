@@ -98,8 +98,8 @@ The `RenderCell.width = 2` flag is what tells `AnsiRenderer` to
   want for layout.
 - **`NO_COLOR` and `LANG=C`.** Some terminals are configured to
   refuse Unicode. The `Capabilities.unicode` flag tells you whether
-  to use ASCII fallbacks (`Theme` already does this for box-drawing
-  glyphs).
+  to use ASCII fallbacks. `Theme` does not do this by itself; see
+  [box-drawing chars](../guide/theming.md#box-drawing-chars).
 - **Combining sequences.** `Grapheme.previousBoundary` walks across
   full graphemes including ZWJ sequences (👨‍👩‍👧‍👦), skin-tone
   modifiers (👋🏽), and regional indicators (🇯🇵🇺🇸). `WCWidth` adds up the

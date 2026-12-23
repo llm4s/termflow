@@ -93,6 +93,24 @@ class TuiRuntimeSpec extends AnyFunSuite:
     bus.cancelAllSubscriptions()
     assert(called.get())
 
+  test("LocalCmdBus drops inactive subscriptions, cancelling them once more, and keeps the active ones"):
+    final class CountingSub extends Sub[Unit]:
+      var active                     = false
+      var cancels                    = 0
+      override def start(): Unit     = active = true
+      override def isActive: Boolean = active
+      override def cancel(): Unit    = cancels += 1
+    val bus                        = new LocalCmdBus[Unit](new TestTerminalBackend, TestConfig)
+    val subs                       = List.fill(3)(new CountingSub)
+    val List(ended, running, last) = subs: @unchecked
+    bus.registerSub(ended)
+    bus.registerSub(running)
+    ended.active = false // as after the end of input: its source still has to be closed
+    bus.registerSub(last)
+    assert(subs.map(_.cancels) == List(1, 0, 0))
+    bus.cancelAllSubscriptions()
+    assert(subs.map(_.cancels) == List(1, 1, 1))
+
   test("unexpectedMessage falls back to exception class when message is null or blank"):
     val nullMessageEx = new RuntimeException(null: String)
     assert(TuiRuntime.unexpectedMessage(nullMessageEx) == "RuntimeException")

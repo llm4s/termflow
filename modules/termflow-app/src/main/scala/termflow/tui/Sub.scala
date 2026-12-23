@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import scala.util.Failure
 import scala.util.Try
+import scala.util.control.NonFatal
 
 /**
  * A subscription represents a long-running background task that emits messages.
@@ -93,6 +94,11 @@ object Sub:
         sub.start()
         sub
 
+  /** The command for `msg`, or for the error if it throws, so that the thread that calls it carries on. */
+  private[tui] def messageOrError[Msg](msg: => Msg): Cmd[Msg] =
+    try Cmd.GCmd(msg)
+    catch case NonFatal(e) => Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(TuiRuntime.unexpectedMessage(e), Some(e)))
+
   /** A no-op subscription. Useful as a placeholder in model fields. */
   case object NoSub extends Sub[Nothing]:
     override def isActive: Boolean = false
@@ -107,6 +113,9 @@ object Sub:
    * A tick is skipped, without calling `msg`, while the previous tick of this
    * timer still waits for the runtime. So a slow `update` gets fewer ticks:
    * to measure time, read [[RuntimeCtx.clock]] instead of counting ticks.
+   *
+   * If `msg` throws, the error is shown and the timer goes on. The stack trace
+   * is logged only for the first of several failing ticks in a row.
    *
    * Ticks are scheduled through the clock resolved from `sink`: a
    * [[RuntimeCtx]] supplies its [[RuntimeCtx.clock]] (the real [[SystemClock]]
@@ -132,10 +141,20 @@ object Sub:
       @volatile private var active                   = true
       @volatile private var handle: Clock.Cancelable = null
       private val tickWaiting                        = new AtomicBoolean(false)
+      // Only used on the scheduler thread.
+      private var lastFailed = false
 
       private def tick(): Unit =
         if tickWaiting.compareAndSet(false, true) then
-          sink.publishTick(Cmd.GCmd[Msg](msg()), () => tickWaiting.set(false))
+          val cmd = messageOrError(msg()) match
+            // The runtime logs the cause: once is enough for a timer that keeps failing.
+            case Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(text, _)) if lastFailed =>
+              Cmd.TermFlowErrorCmd(TermFlowError.Unexpected(text))
+            case other => other
+          lastFailed = cmd match
+            case Cmd.TermFlowErrorCmd(_) => true
+            case _                       => false
+          sink.publishTick(cmd, () => tickWaiting.set(false))
 
       override def start(): Unit =
         lock.synchronized {
@@ -193,13 +212,13 @@ object Sub:
                 while active do
                   startedSource.next() match
                     case InputRead.Key(key) =>
-                      if active then sink.publish(Cmd.GCmd(msg(key)))
+                      if active then sink.publish(messageOrError(msg(key)))
                     case InputRead.End =>
                       active = false
                     case InputRead.Failed(_: InterruptedException) =>
                       active = false
                     case InputRead.Failed(err) =>
-                      if active then sink.publish(Cmd.GCmd(onError(err)))
+                      if active then sink.publish(messageOrError(onError(err)))
               catch
                 case _: InterruptedException =>
                   ()
@@ -276,7 +295,7 @@ object Sub:
           if w != w0 || h != h0 then
             w0 = w
             h0 = h
-            ctx.publish(Cmd.GCmd(mkMsg(w, h)))
+            ctx.publish(Sub.messageOrError(mkMsg(w, h)))
 
       override def start(): Unit =
         lock.synchronized {
@@ -379,26 +398,12 @@ trait EventSink[Msg]:
     publish(cmd)
     onTaken()
 
-/**
- * Producer of events that can be started against a sink.
- *
- * @note SPI. Most applications construct subscriptions directly via the
- *       factories on the [[Sub]] companion rather than implementing this.
- */
-trait EventSource[Msg]:
-
-  /** Start the source, publishing to `sink`, and return a cancellation handle. */
-  def start(sink: EventSink[Msg]): Sub[Msg]
-
 object RandomUtil:
   final class RandomSourceAtFixedRate[A, Msg](period: Long, next: () => A, toMsg: A => Msg):
     def asEventSource(sink: EventSink[Msg]): Sub[Msg] =
       val scheduler = Executors.newSingleThreadScheduledExecutor(ThreadUtils.newThreadFactory())
       scheduler.scheduleAtFixedRate(
-        () =>
-          val value = next()
-          sink.publish(Cmd.GCmd[Msg](toMsg(value)))
-        ,
+        () => sink.publish(Sub.messageOrError(toMsg(next()))),
         0L,
         period,
         TimeUnit.MILLISECONDS

@@ -372,3 +372,30 @@ class SimpleANSIRendererSpec extends AnyFunSuite:
         assert(screen.rowText(1) == expected.mkString, hint)
         assert(screen.rowText(2) == " " * width, hint)
       }
+
+  test("the cost of a very long line depends on the terminal size, not on the text"):
+    val threads = java.lang.management.ManagementFactory.getThreadMXBean.asInstanceOf[com.sun.management.ThreadMXBean]
+    val root    = rowsRoot(200, 50, None, "x" * 1_000_000)
+    val before  = threads.getCurrentThreadAllocatedBytes
+    captureRendererOut(SimpleANSIRenderer(), root, 200, 50)
+    val allocated = threads.getCurrentThreadAllocatedBytes - before
+    assert(allocated < 20_000_000L)
+
+  test("a combining mark on the last visible column is kept when the text goes on"):
+    val out = captureRendererOut(SimpleANSIRenderer(), rowsRoot(3, 1, None, "abe\u0301fgh"), 3, 1)
+    assert(out.contains("abe\u0301"))
+    assert(!out.contains("f"))
+
+  test("the terminal cursor is hidden while the frame has none"):
+    val renderer             = SimpleANSIRenderer()
+    val input: InputNode     = InputNode(XCoord(1), YCoord(1), "ab", Style())
+    def draw(root: RootNode) = captureRendererOut(renderer, root)
+    val without              = rowsRoot(10, 2, None, "text")
+    val withInput            = rowsRoot(10, 2, Some(input))
+
+    val first = draw(without)
+    assert(first.contains(ANSI.hideCursor) && !first.contains(ANSI.showCursor))
+    val changed = draw(rowsRoot(10, 2, None, "more"))
+    assert(!changed.contains(ANSI.hideCursor) && !changed.contains(ANSI.showCursor))
+    assert(draw(withInput).contains(ANSI.showCursor))
+    assert(draw(without).contains(ANSI.hideCursor))

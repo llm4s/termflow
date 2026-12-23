@@ -1,6 +1,6 @@
 # TermFlow Roadmap
 
-> Status: 2026-12-22 · Current release: **0.5.0** · Working towards **1.0**.
+> Status: 2026-12-23 · Current release: **0.6.0** · Working towards **1.0**.
 >
 > Stages 1–3 are complete. Stage 4 (1.0 stabilisation) is nearly done:
 > §3.2 (sample apps), §3.3 (killer demo, hosted in `llm4s`), §3.4 (Grid
@@ -38,7 +38,7 @@ offers.
 
 ---
 
-## 2. Current state (0.5.0)
+## 2. Current state (0.6.0)
 
 What ships today:
 
@@ -174,7 +174,7 @@ For 1.0:
 - ☑ README headline screenshot is the llm4s chat client (§3.3 — demo
   hosted in `llm4s`, screenshot + link in this README).
 - ☑ Pre-1.0 release-hardening checklist complete (§4) — interim
-  release-doc sweep at 0.4.0 finished §4.2; the final 0.5.0 → 1.0.0
+  release-doc sweep at 0.4.0 finished §4.2; the final 0.6.0 → 1.0.0
   bump rides with the release PR itself.
 
 MiMa (§3.1) was originally on this list; it is now scheduled for the
@@ -208,7 +208,7 @@ reduced-motion entry is catalogued in the migration notes. The roadmap
 headline now reads `Current release: 0.4.0`. Release-instructions still
 describe the `v[0-9]*` tag path, which already covers `v1.0.0`.
 
-A second, narrower sweep happens at 1.0 tag time: bump every `0.5.0` →
+A second, narrower sweep happens at 1.0 tag time: bump every `0.6.0` →
 `1.0.0`, and update the §2 "Current state" heading. That bump is
 mechanical — same files, same patterns — and is deferred to the release PR rather than landed pre-emptively, so the
 coordinates always reflect what's actually on Maven Central.

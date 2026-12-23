@@ -145,8 +145,8 @@ A list only reports the rows it draws, but each row has its real position and
 the full total.
 
 **Modal dialogs.** While an overlay with `inputCapture = InputCapture.Modal` is
-open, only the topmost such overlay is searched. Every helper in `Dialogs`, and
-`KeymapHelp.overlay`, makes one. A dialog that you draw as ordinary nodes, or
+open, only the topmost such overlay is searched. Every helper in `Dialogs`,
+`KeymapHelp.overlay` and `ContextMenu.view` makes one. A dialog that you draw as ordinary nodes, or
 in an overlay without `Modal`, does not hide the page behind it. Popups drawn
 above the modal overlay are not searched either.
 

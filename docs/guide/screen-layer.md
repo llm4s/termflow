@@ -73,6 +73,37 @@ A few invariants:
 
 > File: `modules/termflow-screen/src/main/scala/termflow/tui/vdom.scala`.
 
+## Overlays
+
+An `Overlay` is a rectangle drawn on top of the page. Its children use
+coordinates inside the overlay. `OverlayPosition` says where it goes: centred,
+in a corner, at a fixed cell, or beside something with `Anchored`:
+
+```scala
+val hint = Overlay(
+  position = OverlayPosition.Anchored(Rect(x = 10, y = 5, width = 8, height = 1)),
+  width    = 13,
+  height   = 1,
+  children = List(TextNode(1.x, 1.y, List("Saves to disk".text)))
+)
+```
+
+- `Anchored` opens below the anchor, with the left edges aligned.
+- With no room below, it opens above. With no room to the right, the right
+  edges are aligned.
+- With no room on either side, it moves just far enough to stay on the screen
+  and may cover the anchor.
+- An overlay larger than the screen starts at the first column or row, and its
+  end is cut off.
+
+The position is worked out again for every frame, so it follows a resize. An
+overlay like the one above also serves as a tooltip. For a popup that closes on
+a click outside, test the click with
+`overlay.rect(rootWidth, rootHeight).contains(col, row)`. For a menu, use
+[`ContextMenu`](widgets.md#contextmenu).
+
+> File: `modules/termflow-screen/src/main/scala/termflow/tui/Overlay.scala`.
+
 ## Layout DSL
 
 `Layout` describes the stacking shape. Build a tree, then `resolve`

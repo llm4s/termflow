@@ -56,7 +56,7 @@ What ships today:
   `CheckBox`, `RadioGroup`, `Select`, `Autocomplete`, `ListView`,
   `Table`, `Tree`, `Tabs`, `SplitPane` (drag-resize), `Separator`,
   `ScrollBar`, `ProgressBar`, `Spinner`, `StatusBar`, `LogView`,
-  `MenuBar`, `Form`. Plus `Layout` DSL (`Row` / `Column` / `Fill` /
+  `MenuBar`, `ContextMenu`, `Form`. Plus `Layout` DSL (`Row` / `Column` / `Fill` /
   `Zone`), `HitTest[Id]`, `Theme` + `BorderChars`.
 - **Seven dialog helpers** — `message`, `confirm`, `textInput`,
   `listSelect`, `waiting`, `fileDialog`, `directoryDialog`,

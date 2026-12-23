@@ -15,10 +15,11 @@ import scala.util.Try
  * Multi-buffer text editor sample (Stage 4 §3.2).
  *
  * Demonstrates `widgets.MultiLineInput` + `widgets.SplitPane` +
- * `widgets.MenuBar` working together: a menu bar across the top, a
- * buffer list on the left, and the active buffer's editor on the
- * right. Files open via a `Dialogs.textInput` overlay; quitting with
- * unsaved buffers, or closing one, triggers a `Dialogs.confirm` overlay.
+ * `widgets.MenuBar` + `widgets.ContextMenu` working together: a menu
+ * bar across the top, a buffer list on the left, and the active buffer's
+ * editor on the right. Files open via a `Dialogs.textInput` overlay;
+ * quitting with unsaved buffers, or closing one, triggers a
+ * `Dialogs.confirm` overlay.
  *
  * ## Keys (editor focus)
  *
@@ -31,6 +32,8 @@ import scala.util.Try
  *                           empty untitled buffer)
  *   - `Ctrl+Tab`          — next buffer
  *   - `F2`                — focus the menu bar
+ *   - `F3` or right-click — context menu for the current buffer; `Esc` or a
+ *                           click outside closes it
  *   - `q` is *not* a quit key — it's a printable character. Use
  *     `Ctrl+Q`, `Ctrl+C`, or *File → Quit*.
  *
@@ -63,6 +66,7 @@ object EditorApp:
     case OpenPath(input: Prompt.State)
     case ConfirmQuit(yesFocused: Boolean, dirtyCount: Int)
     case ConfirmClose(yesFocused: Boolean)
+    case Context(menu: widgets.ContextMenu.State)
 
   enum Focus:
     case Editor
@@ -81,6 +85,10 @@ object EditorApp:
     input: Sub[Msg]
   ):
     def activeBuffer: Buffer = buffers(active)
+
+    /** Size of the drawn frame, which can be larger than a small terminal. */
+    def frameWidth: Int  = math.max(60, width)
+    def frameHeight: Int = math.max(15, height)
 
     def replaceActive(b: Buffer): Model =
       copy(buffers = buffers.updated(active, b))
@@ -107,6 +115,13 @@ object EditorApp:
         widgets.MenuBar.Menu("Edit", EditMenuItems)
       )
     )
+
+  /** Context menu items, each with the menu bar item it stands for. */
+  val ContextItems: Vector[(String, (Int, Int))] =
+    Vector("Save" -> (FileMenuIdx, 2), "Close" -> (FileMenuIdx, 3), "Clear" -> (EditMenuIdx, 0))
+
+  /** Row of the first buffer in the buffer list, below the menu bar and the list's title. */
+  private val FirstBufferRow = 3
 
   // ---- Initial model -------------------------------------------------------
 
@@ -218,6 +233,9 @@ object EditorApp:
         m.replaceActive(cleared).copy(focus = Focus.Editor, status = "cleared")
       case _ => m.copy(focus = Focus.Editor)
 
+  private def openContextMenu(m: Model, anchor: Rect): Model =
+    m.copy(dialog = Some(Dialog.Context(widgets.ContextMenu.State.of(ContextItems.map(_._1), anchor))))
+
   private def requestQuit(m: Model): Model =
     val dirty = m.buffers.count(_.dirty)
     if dirty == 0 then m.copy(status = "quit")
@@ -285,6 +303,18 @@ object EditorApp:
             m.copy(dialog = None, status = "stay")
           case _ => m
 
+      case Dialog.Context(menu) =>
+        import widgets.ContextMenu.Result
+        val result = k match
+          case Mouse(event) => widgets.ContextMenu.handleMouse(menu, event, m.frameWidth, m.frameHeight)
+          case _            => widgets.ContextMenu.handleKey(menu, k)
+        result match
+          case Result.Open(next) => m.copy(dialog = Some(Dialog.Context(next)))
+          case Result.Dismissed  => m.copy(dialog = None)
+          case Result.Picked(idx) =>
+            val (menuIdx, itemIdx) = ContextItems(idx)._2
+            applyMenuPick(m.copy(dialog = None), menuIdx, itemIdx)
+
   private def handleNormalKey(m: Model, k: KeyDecoder.InputKey): StepResult =
     import KeyDecoder.InputKey.*
     k match
@@ -295,6 +325,9 @@ object EditorApp:
       case Ctrl('W') => StepResult.StayInModel(requestClose(m))
       case Ctrl('I') => StepResult.StayInModel(nextBuffer(m)) // Ctrl-Tab on most terminals
       case F2        => StepResult.StayInModel(m.copy(focus = Focus.Menu))
+      case F3        => StepResult.StayInModel(openContextMenu(m, Rect(1, FirstBufferRow + m.active, 1, 1)))
+      case Mouse(MouseEvent.Press(MouseButton.Right, col, row, _)) =>
+        StepResult.StayInModel(openContextMenu(m, Rect(col, row, 1, 1)))
       case _ =>
         m.focus match
           case Focus.Menu =>
@@ -316,8 +349,8 @@ object EditorApp:
 
   private def view(m: Model): RootNode =
     given Theme = Theme.dark
-    val w       = math.max(60, m.width)
-    val h       = math.max(15, m.height)
+    val w       = m.frameWidth
+    val h       = m.frameHeight
 
     // Menu bar at row 1.
     val menuNodes = widgets.MenuBar(
@@ -378,6 +411,7 @@ object EditorApp:
             title = "Close"
           )
         )
+      case Some(Dialog.Context(menu)) => List(widgets.ContextMenu.view(menu))
 
     RootNode(
       width = w,

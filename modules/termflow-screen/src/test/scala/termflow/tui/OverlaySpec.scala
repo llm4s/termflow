@@ -38,6 +38,48 @@ class OverlaySpec extends AnyFunSuite:
     assert(y.value == 1)
   }
 
+  // ---- Anchored: a 10x4 overlay in an 80x24 frame unless stated ----------
+
+  private def beside(anchor: Rect, width: Int = 10, height: Int = 4, root: (Int, Int) = (80, 24)): (Int, Int) =
+    val overlay = Overlay(OverlayPosition.Anchored(anchor), width, height, Nil)
+    val rect    = overlay.rect(root._1, root._2)
+    assert((rect.width, rect.height) == (width, height))
+    (rect.x, rect.y)
+
+  test("Anchored opens below the anchor with the left edges aligned") {
+    assert(beside(Rect(20, 10, 1, 1)) == (20, 11))
+    assert(beside(Rect(20, 10, 30, 3)) == (20, 13))
+  }
+
+  test("Anchored flips above, and to the left, at the exact cell where it stops fitting") {
+    assert(beside(Rect(71, 20, 1, 1)) == (71, 21)) // last column and row used
+    assert(beside(Rect(71, 21, 1, 1)) == (71, 17))
+    assert(beside(Rect(72, 20, 1, 1)) == (63, 21))
+    assert(beside(Rect(72, 20, 5, 1)) == (67, 21)) // right edges aligned at 76
+  }
+
+  test("Anchored stays on screen in each corner") {
+    assert(beside(Rect(1, 1, 1, 1)) == (1, 2))
+    assert(beside(Rect(80, 1, 1, 1)) == (71, 2))
+    assert(beside(Rect(1, 24, 1, 1)) == (1, 20))
+    assert(beside(Rect(80, 24, 1, 1)) == (71, 20))
+  }
+
+  test("Anchored moves just enough when neither side has room") {
+    assert(beside(Rect(6, 3, 1, 1), root = (12, 5)) == (3, 2))
+    // Exactly the size of the frame, then larger.
+    assert(beside(Rect(6, 3, 1, 1), root = (10, 4)) == (1, 1))
+    assert(beside(Rect(6, 3, 1, 1), root = (5, 2)) == (1, 1))
+    // A flip needs all its cells: 4 rows above row 5, but not above row 4.
+    assert(beside(Rect(1, 5, 1, 1), root = (80, 6)) == (1, 1))
+    assert(beside(Rect(1, 4, 1, 1), root = (80, 6)) == (1, 3))
+  }
+
+  test("Anchored stays on screen for an anchor outside the frame") {
+    assert(beside(Rect(200, 100, 1, 1)) == (71, 21))
+    assert(beside(Rect(-5, -5, 1, 1)) == (1, 1))
+  }
+
   // ---- buildFrame compositing ---------------------------------------------
 
   private val baseRoot: RootNode = RootNode(

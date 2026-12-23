@@ -3,8 +3,11 @@ package termflow.apps.editor
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 import termflow.testkit.KeySim
+import termflow.testkit.MouseSim
 import termflow.testkit.TuiTestDriver
 import termflow.tui.KeyDecoder.InputKey
+import termflow.tui.MouseButton
+import termflow.tui.Role
 import termflow.tui.Semantic
 import termflow.tui.Sub
 
@@ -249,3 +252,38 @@ class EditorAppSpec extends AnyFunSuite with BeforeAndAfterAll:
     val m3 = step(m2, KeySim.Enter) // pick New
     assert(m3.buffers.size == 2)
     assert(m3.focus == EditorApp.Focus.Editor)
+
+  // ---- Context menu ------------------------------------------------------
+
+  private def driver(keys: InputKey*): TuiTestDriver[EditorApp.Model, EditorApp.Msg] =
+    val d = TuiTestDriver(EditorApp.App, width = 80, height = 24)
+    d.init()
+    keys.foreach(k => d.send(EditorApp.Msg.KeyPressed(k)))
+    d
+
+  private val rightClick = MouseSim.clickPair(40, 10, MouseButton.Right)
+
+  test("F3 and a right-click open the context menu; Esc and a click outside close it"):
+    for
+      open  <- List(Seq(KeySim.f(3)), rightClick)
+      close <- List(Seq(KeySim.Escape), MouseSim.clickPair(70, 3), MouseSim.clickPair(70, 3, MouseButton.Right))
+      focus <- List(Nil, Seq(KeySim.f(2))) // editor, menu bar
+    do
+      val before = driver(focus*)
+      val opened = driver((focus ++ open)*)
+      assert(opened.findAll(Role.TextField).isEmpty)
+      assert(opened.find(Role.MenuItem, "Save").selected)
+      val closed = driver((focus ++ open ++ close)*)
+      assert(closed.model.focus == before.model.focus)
+      assert(closed.semantics == before.semantics)
+
+  test("context menu items act on the current buffer, by key and by click"):
+    val byKey = driver(KeySim.char('x'), KeySim.f(3), KeySim.End, KeySim.Enter)
+    assert(byKey.model.dialog.isEmpty)
+    assert(byKey.model.activeBuffer.state.text == "")
+    // The menu opens below the clicked cell: border at row 11, then Save, Close, Clear.
+    val byClick = driver((KeySim.char('x') +: rightClick) ++ MouseSim.clickPair(42, 13)*)
+    assert(byClick.model.dialog.contains(EditorApp.Dialog.ConfirmClose(yesFocused = false)))
+
+  test("Ctrl+Q quits from the context menu"):
+    assert(driver(KeySim.f(3), KeySim.ctrl('Q')).exited)

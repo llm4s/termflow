@@ -2,7 +2,7 @@ package termflow.tui
 
 /** What kind of element a [[Semantic]] describes. */
 enum Role:
-  case Button, CheckBox, TextField, List, ListItem, Dialog
+  case Button, CheckBox, TextField, List, ListItem, Menu, MenuItem, Dialog
 
 /**
  * What a node means, as opposed to how it is drawn. It never changes the
@@ -13,7 +13,7 @@ enum Role:
  *                 screen hides the text, as in a password field, put the drawn
  *                 text here and never the real one.
  * @param focused  Whether the element, or something inside it, has the focus.
- * @param selected Whether a list item is the selected one, also while the list
+ * @param selected Whether a list or menu item is the selected one, also while the list
  *                 is not focused.
  * @param checked  State of a checkbox, `None` for other elements.
  * @param position 1-based position and total, e.g. `(3, 10)` for item 3 of 10.

@@ -26,6 +26,18 @@ enum OverlayPosition:
   /** Anchored at an explicit `(x, y)`. The simple escape hatch. */
   case At(x: XCoord, y: YCoord)
 
+  /**
+   * Beside `anchor`, e.g. a button or the clicked cell (`Rect(col, row, 1, 1)`),
+   * in coordinates of the root frame.
+   *
+   * Opens below the anchor, with the left edges aligned. Without room below it
+   * opens above; without room to the right, the right edges are aligned. If
+   * neither side has room, it moves just far enough to stay on the screen and
+   * may cover the anchor. An overlay larger than the screen starts at the first
+   * column or row, and its end is cut off.
+   */
+  case Anchored(anchor: Rect)
+
 object OverlayPosition:
   /** Standard inset (1 cell from each edge) used by the corner positions. */
   val cornerInset: Int = 1
@@ -59,9 +71,19 @@ object OverlayPosition:
         ((rootWidth - overlayWidth - cornerInset) + 1, (rootHeight - overlayHeight - cornerInset) + 1)
       case At(x, y) =>
         (x.value, y.value)
+      case Anchored(a) =>
+        (
+          fit(a.x, a.right - overlayWidth + 1, overlayWidth, rootWidth),
+          fit(a.bottom + 1, a.y - overlayHeight, overlayHeight, rootHeight)
+        )
     val clampedX = math.max(1, rawX)
     val clampedY = math.max(1, rawY)
     (XCoord(clampedX), YCoord(clampedY))
+
+  /** The first of the two starts at which `size` cells fit in `1..rootSize`, or else the nearest one to `preferred`. */
+  private def fit(preferred: Int, flipped: Int, size: Int, rootSize: Int): Int =
+    val lastStart = rootSize - size + 1
+    List(preferred, flipped).find(start => start >= 1 && start <= lastStart).getOrElse(math.min(preferred, lastStart))
 
 /**
  * How an [[Overlay]] interacts with input directed at the underlying frame.
@@ -108,4 +130,12 @@ final case class Overlay(
   children: List[VNode],
   input: Option[InputNode] = None,
   inputCapture: InputCapture = InputCapture.None
-)
+):
+
+  /**
+   * The cells this overlay covers in a [[RootNode]] of the given size. Use it to
+   * tell a click inside the overlay from one outside.
+   */
+  def rect(rootWidth: Int, rootHeight: Int): Rect =
+    val (x, y) = OverlayPosition.resolve(position, width, height, rootWidth, rootHeight)
+    Rect(x.value, y.value, width, height)

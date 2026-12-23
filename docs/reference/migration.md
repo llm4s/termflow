@@ -69,6 +69,12 @@ text measures differently:
 Goldens and fixed column positions that contain these characters change.
 Remove any padding you added to correct the old widths.
 
+### `OverlayPosition.Anchored` is a new case
+
+It places an overlay [beside something](../guide/screen-layer.md#overlays). If
+you match on every `OverlayPosition`, add this case, or call
+`OverlayPosition.resolve` instead.
+
 ## From 0.4.0 to 0.5.0
 
 ### `AnsiRenderer` patch methods removed

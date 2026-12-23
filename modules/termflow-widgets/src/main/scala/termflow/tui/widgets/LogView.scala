@@ -122,7 +122,7 @@ object LogView:
     var cells = 0
     while i < line.length do
       val cp      = line.codePointAt(i)
-      val cpWidth = math.max(0, WCWidth.codePointWidth(cp))
+      val cpWidth = math.max(0, WCWidth.widthAt(line, i))
       if i > start && cpWidth > 0 && cells + cpWidth > w then
         f(start, i)
         start = i

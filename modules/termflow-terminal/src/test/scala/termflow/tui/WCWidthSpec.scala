@@ -118,6 +118,106 @@ class WCWidthSpec extends AnyFunSuite:
     assert(WCWidth.codePointWidth(0x200b) == 0) // zero-width space
   }
 
+  test("marks, format characters and joining Hangul are width 0, with exact range ends") {
+    val ranges = List(
+      0x0483  -> 0x0489,  // Cyrillic, with enclosing marks
+      0x0591  -> 0x05bd,  // Hebrew points
+      0x05c1  -> 0x05c2,  // shin and sin dot
+      0x0610  -> 0x061a,  // Arabic signs
+      0x064b  -> 0x065f,  // Arabic vowels
+      0x093c  -> 0x093c,  // Devanagari nukta
+      0x094d  -> 0x094d,  // Devanagari virama
+      0x0e34  -> 0x0e3a,  // Thai vowels
+      0x0e47  -> 0x0e4e,  // Thai tone marks
+      0x1160  -> 0x11ff,  // Hangul vowels and final consonants
+      0x200b  -> 0x200f,  // zero-width characters and direction marks
+      0x202a  -> 0x202e,  // direction controls
+      0x302a  -> 0x302d,  // tone marks in a wide block
+      0x3099  -> 0x309a,  // kana voicing marks in a wide block
+      0xd7b0  -> 0xd7c6,  // Hangul Jamo Extended-B, which has a gap
+      0xd7cb  -> 0xd7fb,
+      0xe0020 -> 0xe007f, // tags
+      0xe0100 -> 0xe01ef  // variation selectors
+    )
+    ranges.foreach { (first, last) =>
+      assert(WCWidth.codePointWidth(first) == 0, first.toHexString)
+      assert(WCWidth.codePointWidth(last) == 0, last.toHexString)
+      assert(WCWidth.codePointWidth(first - 1) > 0, (first - 1).toHexString)
+      assert(WCWidth.codePointWidth(last + 1) > 0, (last + 1).toHexString)
+    }
+  }
+
+  test("spacing marks, the soft hyphen and visible format characters are width 1") {
+    val spacingMarks = List(0x0903, 0x093e, 0x093f, 0x0940)
+    val arabicSigns  = (0x0600 to 0x0605) ++ List(0x06dd, 0x070f, 0x0890, 0x0891, 0x08e2, 0x110bd, 0x110cd)
+    (0xad :: spacingMarks ++ arabicSigns).foreach(cp => assert(WCWidth.codePointWidth(cp) == 1, cp.toHexString))
+  }
+
+  test("unassigned code points are wide only where Unicode reserves them for ideographs") {
+    List(0xfa6e, 0x2a6e0, 0x2fffd, 0x3fffd).foreach(cp => assert(WCWidth.codePointWidth(cp) == 2, cp.toHexString))
+    List(0x0378, 0x2e9a, 0x2fffe, 0x3fffe, 0x10ffff).foreach(cp =>
+      assert(WCWidth.codePointWidth(cp) == 1, cp.toHexString)
+    )
+  }
+
+  test("ambiguous-width characters and text-style pictographs are width 1") {
+    // ± § → ① ㉈ and, without a variation selector, the desktop computer
+    List(0xb1, 0xa7, 0x2192, 0x2460, 0x3248, 0x1f5a5).foreach(cp =>
+      assert(WCWidth.codePointWidth(cp) == 1, cp.toHexString)
+    )
+  }
+
+  test("the width tables are ordered, separate and clear of the early exits") {
+    def ranges(table: Array[Int]) = table.toList.grouped(2).map(r => (r.head, r.last)).toList
+    List(WidthTables.Wide, WidthTables.Zero).foreach { table =>
+      assert(table.length % 2 == 0)
+      ranges(table).foreach((first, last) => assert(first <= last, first.toHexString))
+      ranges(table).zip(ranges(table).drop(1)).foreach { case ((_, last), (next, _)) =>
+        assert(last + 1 < next, next.toHexString)
+      }
+    }
+    val emoji = ranges(WidthTables.EmojiStyle)
+    assert(emoji == emoji.sorted && emoji.forall((first, last) => first <= last))
+    emoji.foreach((first, last) => (first to last).foreach(cp => assert(WCWidth.codePointWidth(cp) == 1)))
+    val all = (ranges(WidthTables.Wide) ++ ranges(WidthTables.Zero) :+ (0x2500, 0x259f)).sorted
+    assert(all.head._1 >= 0x300)
+    all.zip(all.drop(1)).foreach { case ((_, last), (next, _)) => assert(last < next, next.toHexString) }
+  }
+
+  private val desktop = "\ud83d\udda5\ufe0f" // 🖥️: 3 chars, 2 cells
+  private val warning = "\u26a0\ufe0f"       // ⚠️: 2 chars, 2 cells
+
+  test("a symbol followed by U+FE0F is two cells in a string, and alone keeps its own width") {
+    List(desktop, warning, "\u2764\ufe0f", "1\ufe0f\u20e3", "#\ufe0f", "\u00a9\ufe0f").foreach { s =>
+      assert(WCWidth.stringWidth(s) == 2, s)
+      assert(WCWidth.stringWidth("a" + s + "b") == 4, s)
+      assert(WCWidth.stringWidth(s.takeWhile(_ != '\ufe0f')) == 1, s)
+    }
+    assert(WCWidth.stringWidth("✅\ufe0f") == 2)      // already wide
+    assert(WCWidth.stringWidth("a\ufe0f") == 1)      // no emoji form
+    assert(WCWidth.stringWidth("\u26a0\ufe0e") == 1) // U+FE0E asks for the text form
+    assert(WCWidth.stringWidth("\ufe0f") == 0)
+    assert(WCWidth.stringWidth("e\u0301\ufe0f") == 1) // not directly after the base
+  }
+
+  test("clipping and cell lookup keep a symbol and its U+FE0F together") {
+    List(desktop, warning).foreach { s =>
+      assert(WCWidth.clipToCells("a" + s + "b", 2) == "a", "one cell is not enough for the symbol")
+      assert(WCWidth.clipToCells("a" + s + "b", 3) == "a" + s)
+      assert(WCWidth.fitToCells("a" + s, 2) == "a ")
+      List(1, 2).foreach(n => assert(WCWidth.charIndexAtCell(s + "b", n) == s.length))
+      assert(WCWidth.charIndexAtCell(s + "b", 3) == s.length + 1)
+    }
+  }
+
+  test("stringWidth of text with marks counts the letters") {
+    assert(WCWidth.stringWidth("\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd") == 4)       // Hebrew shalom
+    assert(WCWidth.stringWidth("\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f") == 4) // Arabic Muhammad
+    assert(WCWidth.stringWidth("\u0e17\u0e35\u0e48\u0e19\u0e35\u0e48") == 2)             // Thai "here"
+    assert(WCWidth.stringWidth("\u0939\u093f\u0928\u094d\u0926\u0940") == 5) // Hindi: 3 letters, 2 spacing vowels
+    assert(WCWidth.stringWidth("\u1112\u1161\u11ab") == 2)                   // one Hangul syllable from three jamo
+  }
+
   test("stringWidth sums code-point widths and ignores controls") {
     assert(WCWidth.stringWidth("hello") == 5)
     assert(WCWidth.stringWidth("中国") == 4)

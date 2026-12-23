@@ -6,22 +6,27 @@ package termflow.tui
  *
  * Returns the number of terminal cells a code point occupies:
  *   - `-1` for control characters (the caller decides what to do)
- *   - `0`  for combining marks, zero-width joiners, and other composition glue
+ *   - `0`  for combining marks, invisible format characters such as the
+ *          zero-width joiner, and Hangul vowels and final consonants, which
+ *          join the leading consonant
  *   - `1`  for the common case of narrow / latin / typical text
- *   - `2`  for East Asian Wide / Fullwidth characters and emoji that round
- *          to two cells in monospace
+ *   - `2`  for East Asian Wide / Fullwidth characters, which include the
+ *          emoji that are shown in colour by default
  *
- * Supplementary-plane code points beyond `0xFFFF` (most emoji, including ZWJ
- * sequences) are still handled at the [[stringWidth]] level — the
- * `String.codePoints` view yields full 32-bit code points — but they cannot
- * round-trip through a single Java `Char`. The cell grid stores them as
- * surrogate pairs in two adjacent cells; rendering quality on those is
- * terminal-dependent.
+ * The ranges are in `WidthTables`, which `scripts/generate_width_tables.py`
+ * generates from the Unicode version named there.
  *
- * Ambiguous-width characters (UAX #11 category A) default to width 1
- * ("narrow"). The convention matches xterm in the locale we target most
- * often; CJK locales that prefer width-2 rendering would need a
- * locale-aware override that is currently out of scope.
+ * [[stringWidth]] and the other functions on strings also count an emoji
+ * style sequence, such as `❤` followed by U+FE0F, as 2. Other sequences are
+ * the sum of their code points, so an emoji with a skin tone or joined by
+ * U+200D measures wider than many terminals draw it.
+ *
+ * A code point above `0xFFFF`, as most emoji are, does not fit in one `Char`:
+ * use [[codePointWidth]] or [[stringWidth]] for it, not [[charWidth]].
+ *
+ * Ambiguous-width characters (UAX #11 category A) always have width 1, as in
+ * most terminals. They include the box-drawing characters, so a terminal set
+ * to show them two cells wide misaligns every border.
  */
 object WCWidth:
 
@@ -33,9 +38,10 @@ object WCWidth:
   def codePointWidth(cp: Int): Int =
     if cp == 0 then 0
     else if cp < 32 || (cp >= 0x7f && cp < 0xa0) then -1
-    else if cp < 0x300 then 1 // Latin: below every zero-width and wide range
-    else if isZeroWidth(cp) then 0
-    else if isWide(cp) then 2
+    else if cp < 0x300 then 1                   // Latin: below every zero-width and wide range
+    else if cp >= 0x2500 && cp <= 0x259f then 1 // box drawing and blocks: common, and in no range
+    else if inRanges(WidthTables.Zero, cp) then 0
+    else if inRanges(WidthTables.Wide, cp) then 2
     else 1
 
   /**
@@ -48,17 +54,17 @@ object WCWidth:
     else codePointWidth(ch.toInt)
 
   /**
-   * Sum of [[codePointWidth]] across `s`, treating a tab as width 4, as it
-   * is drawn, and other control characters as width 0 (they would otherwise
-   * drag the total negative). Use this for layout calculations — cell
-   * counts, viewport sizing, scroll offsets.
+   * Sum of [[codePointWidth]] across `s`, treating an emoji style sequence as
+   * width 2, a tab as width 4, as it is drawn, and other control characters as
+   * width 0 (they would otherwise drag the total negative). Use this for layout
+   * calculations — cell counts, viewport sizing, scroll offsets.
    */
   def stringWidth(s: String): Int =
     var i     = 0
     var total = 0
     while i < s.length do
       val cp = s.codePointAt(i)
-      total += cells(cp)
+      total += cells(s, i)
       i += java.lang.Character.charCount(cp)
     total
 
@@ -77,9 +83,22 @@ object WCWidth:
   /** `s` with each tab as four spaces, as it is drawn. */
   private[tui] def expandTabs(s: String): String = s.replace("\t", " " * TabCells)
 
-  /** Cells `cp` takes when drawn. */
-  private def cells(cp: Int): Int =
-    if cp == '\t' then TabCells else math.max(0, codePointWidth(cp))
+  /**
+   * [[codePointWidth]] of the code point at index `i` of `s`, or 2 if U+FE0F after
+   * it asks for its emoji form. The U+FE0F itself has width 0.
+   */
+  private[tui] def widthAt(s: String, i: Int): Int =
+    val cp   = s.codePointAt(i)
+    val next = i + java.lang.Character.charCount(cp)
+    if next < s.length && s.charAt(next) == EmojiStyle && inRanges(WidthTables.EmojiStyle, cp) then 2
+    else codePointWidth(cp)
+
+  /** Variation selector 16, which asks for the emoji form of the character before it. */
+  private val EmojiStyle = '\ufe0f'
+
+  /** Cells the code point at index `i` of `s` takes when drawn. */
+  private def cells(s: String, i: Int): Int =
+    if s.charAt(i) == '\t' then TabCells else math.max(0, widthAt(s, i))
 
   /**
    * Longest prefix of `s` whose display width is at most `maxCells`, never
@@ -93,7 +112,7 @@ object WCWidth:
       var i = 0
       while i < s.length do
         val cp = s.codePointAt(i)
-        w += cells(cp)
+        w += cells(s, i)
         if w > maxCells then return s.substring(0, i)
         i += java.lang.Character.charCount(cp)
       s
@@ -108,119 +127,27 @@ object WCWidth:
 
   /**
    * Smallest UTF-16 index `i` such that `stringWidth(s.take(i))` is at least
-   * `targetCells`, always on a code-point boundary; `s.length` if `s` is
-   * narrower than that. Translates a scroll column back to a string index.
+   * `targetCells`, always on a code-point boundary and never between a
+   * character and its U+FE0F; `s.length` if `s` is narrower than that.
+   * Translates a scroll column back to a string index.
    */
   def charIndexAtCell(s: String, targetCells: Int): Int =
     var w = 0
     var i = 0
     while i < s.length && w < targetCells do
       val cp = s.codePointAt(i)
-      w += cells(cp)
+      w += cells(s, i)
       i += java.lang.Character.charCount(cp)
+    if i > 0 && i < s.length && s.charAt(i) == EmojiStyle then i + 1 else i
+
+  /** First index at or after `from` that does not hold a zero-width code point. */
+  private[tui] def skipZeroWidth(s: String, from: Int): Int =
+    var i = from
+    while i < s.length && codePointWidth(s.codePointAt(i)) == 0 do i += Character.charCount(s.codePointAt(i))
     i
 
-  /**
-   * Combining marks, zero-width joiner / non-joiner, and the variation
-   * selectors. Sourced from Unicode general categories `Mn`, `Me`, `Cf` plus
-   * the well-known explicit zero-width code points; not exhaustive but
-   * covers the cases that matter for typical TUI content.
-   */
-  private def isZeroWidth(cp: Int): Boolean =
-    cp == 0x200b ||                     // zero-width space
-      cp == 0x200c ||                   // zero-width non-joiner
-      cp == 0x200d ||                   // zero-width joiner
-      cp == 0xfeff ||                   // BOM
-      (cp >= 0x0300 && cp <= 0x036f) || // combining diacritical marks
-      (cp >= 0x1ab0 && cp <= 0x1aff) || // combining marks ext.
-      (cp >= 0x1dc0 && cp <= 0x1dff) || // combining marks supplement
-      (cp >= 0x20d0 && cp <= 0x20ff) || // combining marks for symbols
-      (cp >= 0xfe00 && cp <= 0xfe0f) || // variation selectors 1..16
-      (cp >= 0xfe20 && cp <= 0xfe2f) || // combining half marks
-      (cp >= 0xe0100 && cp <= 0xe01ef)  // variation selectors supp.
-
-  /**
-   * East Asian Wide / Fullwidth ranges plus the major emoji blocks. Derived
-   * from Unicode UAX #11 (EastAsianWidth) — `W` and `F` rows — and a small
-   * curated set of emoji ranges. Wide symbols and emoji are complete as of
-   * Unicode 18.0.0. Updates with newer Unicode revisions are
-   * cheap (just append a range).
-   */
-  private def isWide(cp: Int): Boolean =
-    // CJK Symbols and Punctuation .. CJK Unified Ideographs Extension A
-    (cp >= 0x1100 && cp <= 0x115f) || // Hangul Jamo
-      // Symbols with default emoji presentation, and other wide symbols
-      (cp >= 0x231a && cp <= 0x231b) || // watch, hourglass
-      (cp >= 0x2329 && cp <= 0x232a) || // angle brackets
-      (cp >= 0x23e9 && cp <= 0x23ec) || // fast-forward .. fast down
-      cp == 0x23f0 ||                   // alarm clock
-      cp == 0x23f3 ||                   // hourglass with flowing sand
-      (cp >= 0x25fd && cp <= 0x25fe) || // medium small squares
-      (cp >= 0x2614 && cp <= 0x2615) || // umbrella with rain, hot beverage
-      (cp >= 0x2630 && cp <= 0x2637) || // trigrams
-      (cp >= 0x2648 && cp <= 0x2653) || // zodiac signs
-      cp == 0x267f ||                   // wheelchair
-      (cp >= 0x268a && cp <= 0x268f) || // monograms, digrams
-      cp == 0x2693 ||                   // anchor
-      cp == 0x26a1 ||                   // high voltage
-      (cp >= 0x26aa && cp <= 0x26ab) || // medium circles
-      (cp >= 0x26bd && cp <= 0x26be) || // soccer ball, baseball
-      (cp >= 0x26c4 && cp <= 0x26c5) || // snowman, sun behind cloud
-      cp == 0x26ce ||                   // Ophiuchus
-      cp == 0x26d4 ||                   // no entry
-      cp == 0x26ea ||                   // church
-      (cp >= 0x26f2 && cp <= 0x26f3) || // fountain, golf flag
-      cp == 0x26f5 ||                   // sailboat
-      cp == 0x26fa ||                   // tent
-      cp == 0x26fd ||                   // fuel pump
-      cp == 0x2705 ||                   // white heavy check mark
-      (cp >= 0x270a && cp <= 0x270b) || // raised fist, raised hand
-      cp == 0x2728 ||                   // sparkles
-      cp == 0x274c ||                   // cross mark
-      cp == 0x274e ||                   // squared cross mark
-      (cp >= 0x2753 && cp <= 0x2755) || // question and exclamation ornaments
-      cp == 0x2757 ||                   // heavy exclamation mark
-      (cp >= 0x2795 && cp <= 0x2797) || // heavy plus, minus, division
-      cp == 0x27b0 ||                   // curly loop
-      cp == 0x27bf ||                   // double curly loop
-      (cp >= 0x2b1b && cp <= 0x2b1c) || // large squares
-      cp == 0x2b50 ||                   // star
-      cp == 0x2b55 ||                   // heavy large circle
-      (cp >= 0x2e80 && cp <= 0x303e) || // CJK Radicals Supplement, Kangxi
-      (cp >= 0x3041 && cp <= 0x33ff) || // Hiragana, Katakana, CJK Sym/Punc
-      (cp >= 0x3400 && cp <= 0x4dbf) || // CJK Unified Ideographs Ext A
-      (cp >= 0x4dc0 && cp <= 0x4dff) || // Yijing Hexagram Symbols
-      (cp >= 0x4e00 && cp <= 0x9fff) || // CJK Unified Ideographs
-      (cp >= 0xa000 && cp <= 0xa4cf) || // Yi Syllables
-      (cp >= 0xac00 && cp <= 0xd7a3) || // Hangul Syllables
-      (cp >= 0xf900 && cp <= 0xfaff) || // CJK Compatibility Ideographs
-      (cp >= 0xfe10 && cp <= 0xfe19) || // Vertical Forms
-      (cp >= 0xfe30 && cp <= 0xfe4f) || // CJK Compatibility Forms
-      (cp >= 0xfe50 && cp <= 0xfe52) || // Small Form Variants
-      (cp >= 0xfe54 && cp <= 0xfe66) || // Small Form Variants
-      (cp >= 0xfe68 && cp <= 0xfe6b) || // Small Form Variants
-      (cp >= 0xff00 && cp <= 0xff60) || // Fullwidth Forms
-      (cp >= 0xffe0 && cp <= 0xffe6) || // Fullwidth signs
-      // Emoji / pictographs
-      (cp >= 0x1d300 && cp <= 0x1d356) || // Tai Xuan Jing Symbols
-      (cp >= 0x1d360 && cp <= 0x1d376) || // Counting Rod Numerals
-      cp == 0x1f004 ||                    // mahjong red dragon
-      cp == 0x1f0cf ||                    // joker
-      cp == 0x1f18e ||                    // squared AB
-      (cp >= 0x1f191 && cp <= 0x1f19a) || // squared CL .. squared VS
-      cp == 0x1f1ae ||                    // Tomobiki symbol
-      (cp >= 0x1f200 && cp <= 0x1f202) || // Enclosed Ideographic Supplement
-      (cp >= 0x1f210 && cp <= 0x1f23b) || // Enclosed Ideographic Supplement
-      (cp >= 0x1f240 && cp <= 0x1f248) || // Enclosed Ideographic Supplement
-      (cp >= 0x1f250 && cp <= 0x1f251) || // Enclosed Ideographic Supplement
-      (cp >= 0x1f260 && cp <= 0x1f265) || // Enclosed Ideographic Supplement
-      (cp >= 0x1f300 && cp <= 0x1f64f) || // Misc Symbols, Emoticons
-      (cp >= 0x1f680 && cp <= 0x1f6ff) || // Transport & Map
-      (cp >= 0x1f700 && cp <= 0x1f77f) || // Alchemical
-      cp == 0x1f7da ||                    // black circle with white bar
-      (cp >= 0x1f7e0 && cp <= 0x1f7eb) || // large coloured circles and squares
-      cp == 0x1f7f0 ||                    // heavy equals sign
-      (cp >= 0x1f900 && cp <= 0x1f9ff) || // Supplemental Symbols and Pictographs
-      (cp >= 0x1fa70 && cp <= 0x1faff) || // Symbols and Pictographs Ext-A
-      (cp >= 0x20000 && cp <= 0x2fffd) || // CJK Ideographs Extension B..F
-      (cp >= 0x30000 && cp <= 0x3fffd)    // CJK Ideographs Extension G+
+  /** Whether `cp` is inside one of `ranges`, a table of [[WidthTables]]. */
+  private def inRanges(ranges: Array[Int], cp: Int): Boolean =
+    val i = java.util.Arrays.binarySearch(ranges, cp)
+    // Not found gives -(insertion point) - 1, and the insertion point is odd inside a range.
+    i >= 0 || (i & 1) == 0

@@ -289,7 +289,8 @@ object AnsiRenderer:
         val preferredRightContext = math.min(2, math.max(0, availableCells - 1))
         val desiredStartCell      = cursorCell - availableCells + preferredRightContext + 1
         val startCell             = math.max(0, math.min(maxStartCell, desiredStartCell))
-        WCWidth.charIndexAtCell(suffix, startCell)
+        // Marks of a glyph that was scrolled off go with it, or they would join the prefix.
+        if startCell == 0 then 0 else WCWidth.skipZeroWidth(suffix, WCWidth.charIndexAtCell(suffix, startCell))
     val visibleSuffix =
       if availableCells == 0 then ""
       else WCWidth.clipToCells(suffix.drop(suffixStart), availableCells)
@@ -305,7 +306,7 @@ object AnsiRenderer:
     // visual column, not the character count.
     val cursorCharIndex =
       if clampedCursor <= prefixLength then clampedCursor
-      else fixedPrefix.length + (suffixCursor - suffixStart)
+      else fixedPrefix.length + math.max(0, suffixCursor - suffixStart)
     val unclampedCursorColumn =
       WCWidth.stringWidth(visibleText.take(math.max(0, cursorCharIndex)))
     val cursorLimit =
@@ -372,7 +373,7 @@ object AnsiRenderer:
       var lastGlyphCol: Int = -1
       while i < str.length do
         val cp = str.codePointAt(i)
-        val w  = WCWidth.codePointWidth(cp)
+        val w  = WCWidth.widthAt(str, i)
         if w == 2 && (col < 1 || col >= width) then
           // At most one half is inside the frame: draw it as a blank.
           putCell(col, y, RenderCell(' ', style, 1, " "))

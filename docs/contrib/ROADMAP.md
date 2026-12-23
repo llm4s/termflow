@@ -62,7 +62,8 @@ What ships today:
   `listSelect`, `waiting`, `fileDialog`, `directoryDialog`,
   `actionList`.
 - **Grapheme-aware text editing** — UAX #29 cluster boundaries via
-  `BreakIterator`, wide-cell math via `WCWidth`.
+  `BreakIterator`, wide-cell math via `WCWidth`, with width tables
+  generated from Unicode 18.0.0.
 - **Testkit** — `TuiTestDriver`, `KeySim`, `MouseSim`,
   `GoldenSupport`. Published as `termflow-testkit`.
 - **~22 sample apps** — counter, async counter, clock, dashboard,

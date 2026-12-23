@@ -308,10 +308,41 @@ class TextFieldSpec extends AnyFunSuite:
     assert(focusedRow("abe\u0301", 2, 3) == ("ab", "e\u0301", ""))
     assert(focusedRow("abe\u0301", 3, 3) == ("ab", "e\u0301", ""))
 
+  test("the arrow keys never stop between a letter and its marks"):
+    List(
+      "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd",       // Hebrew
+      "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f", // Arabic
+      "\u0e17\u0e35\u0e48\u0e19\u0e35\u0e48",             // Thai
+      "\u0939\u093f\u0928\u094d\u0926\u0940"              // Devanagari
+    ).foreach { word =>
+      def stops(from: Int, key: KeyDecoder.InputKey) =
+        Iterator
+          .iterate(TextField.State(word, from))(s => TextField.handleKey(s, key)(_ => None)._1)
+          .map(_.cursor)
+          .take(word.length + 1)
+          .toList
+          .distinct
+      val right   = stops(0, KeyDecoder.InputKey.ArrowRight)
+      val columns = right.map(i => WCWidth.stringWidth(word.take(i)))
+      assert(right.last == word.length)
+      assert(columns == columns.distinct, "every step moves the cursor on screen")
+      right.init.foreach(i => assert(WCWidth.charWidth(word(i)) > 0, s"$word at $i"))
+      assert(stops(word.length, KeyDecoder.InputKey.ArrowLeft) == right.reverse)
+    }
+
   test("focused render draws the cursor on a whole surrogate pair"):
     val emoji = "\ud83d\ude00"
     assert(focusedRow("a" + emoji, 1, 4) == ("a", emoji, " "))
     assert(focusedRow("a" + emoji, 2, 4) == ("a", emoji, " "))
+
+  test("focused render draws the cursor on a whole symbol in its emoji form"):
+    val desktop = "\ud83d\udda5\ufe0f"
+    // At each index inside the symbol the cursor shows on all of it, two cells wide.
+    (1 to 3).foreach(cursor => assert(focusedRow("a" + desktop + "b", cursor, 5) == ("a", desktop, "b ")))
+    assert(focusedRow("abc" + desktop, 3, 4) == ("bc", desktop, ""))
+    assert(focusedRow(desktop + "abc", 6, 5) == ("abc", " ", " "))
+    val right = TextField.handleKey(TextField.State("a" + desktop + "b", 1), KeyDecoder.InputKey.ArrowRight)(_ => None)
+    assert(right._1.cursor == 4)
 
   test("focused render clamps a cursor outside the buffer"):
     assert(focusedRow("abcdef", 99, 4) == ("def", " ", ""))
@@ -327,6 +358,9 @@ class TextFieldSpec extends AnyFunSuite:
         "e\u0301e\u0301e\u0301",
         "\u0301a",
         "\u200b",
+        "a\u26a0\ufe0fb1\ufe0f\u20e3",
+        "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd",
+        "\u0939\u093f\u0928\u094d\u0926\u0940",
         "\ud83d\ude00x\ud83d\ude00",
         "a\tb"
       )

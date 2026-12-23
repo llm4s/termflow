@@ -8,6 +8,7 @@ package termflow.tui
  * after the last column the cursor waits there and the next glyph wraps. With
  * wrapping off the cursor only stops there, so a combining mark written next lands
  * on the cell before, as `screen` does it.
+ * U+FE0F widens a one-cell symbol that has an emoji form, as modern terminals do.
  * An escape sequence it does not know fails the test.
  *
  * @param widthOf Columns this terminal gives a code point, which need not agree with [[WCWidth]].
@@ -79,9 +80,14 @@ final class TerminalEmulator(width: Int, height: Int, widthOf: Int => Int = WCWi
     val glyph = Character.toString(cp)
     if w == 0 then
       // A mark joins the glyph before the cursor, or the last column's while the cursor waits there.
-      val col  = if pendingWrap then x else math.max(0, x - 1)
-      val base = if cells(y)(col).glyph.isEmpty then col - 1 else col
-      cells(y)(base) = cells(y)(base).copy(glyph = cells(y)(base).glyph + glyph)
+      val col    = if pendingWrap then x else math.max(0, x - 1)
+      val base   = if cells(y)(col).glyph.isEmpty then col - 1 else col
+      val before = cells(y)(base).glyph
+      cells(y)(base) = cells(y)(base).copy(glyph = before + glyph)
+      if cp == 0xfe0f && base == col && !pendingWrap && WCWidth.stringWidth(before + glyph) == 2 then
+        put(y, x, Cell(" ", sgr))
+        cells(y)(x) = Cell("", sgr)
+        if x + 1 < width then x += 1 else pendingWrap = autoWrap
     else
       if autoWrap && (pendingWrap || x + w > width) then
         wraps += 1

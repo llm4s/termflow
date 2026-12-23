@@ -47,6 +47,28 @@ This is an addition: a new last parameter, `true` by default, so existing
 calls draw the same. Pass `false` when another element has the focus. The
 editor then draws no cursor and reports that it is not focused.
 
+### More characters have the width that terminals give them
+
+`WCWidth` now takes its widths from the Unicode 18.0.0 data files, so some
+text measures differently:
+
+- Combining marks of all scripts take no cell. Before, the marks of Hebrew,
+  Arabic, Thai, Devanagari and many other scripts took one each. Direction
+  marks and other invisible format characters, and the vowels and final
+  consonants of decomposed Hangul, also take none now.
+- A symbol followed by U+FE0F, which asks for its emoji form, takes two
+  cells. `❤️`, `⚠️` and keycaps such as `1️⃣` took one before. Older terminals
+  draw these one cell wide. There you may see a gap after the symbol, or the
+  text after it shifted. For a symbol in an aligned row, a wide one such as
+  `✅` or `💻` is safer.
+- Without U+FE0F, pictographs that Unicode does not class as wide take one
+  cell instead of two, for example `🖥`, `🛠`, `🗑` and `🌡`.
+- The circled numbers `㉈` to `㉏` take one cell instead of two.
+- Tangut, Nushu, Khitan, Jurchen and historic kana take two cells instead of one.
+
+Goldens and fixed column positions that contain these characters change.
+Remove any padding you added to correct the old widths.
+
 ## From 0.4.0 to 0.5.0
 
 ### `AnsiRenderer` patch methods removed

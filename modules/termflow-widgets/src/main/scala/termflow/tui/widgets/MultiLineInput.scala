@@ -346,14 +346,14 @@ object MultiLineInput:
     // (spilling past any surrounding box border). Horizontally scroll the
     // row so it is always exactly `width` cells and the cursor stays visible.
     val cursorCharWidth =
-      if cur < text.length then math.max(1, WCWidth.codePointWidth(text.codePointAt(cur))) else 1
+      if cur < text.length then math.max(1, WCWidth.widthAt(text, cur)) else 1
     val cursorCell = WCWidth.stringWidth(text.substring(0, cur))
     // Pin the cursor to the right edge once the text to its left overflows,
     // reserving enough columns for the (possibly wide) cursor glyph.
     val startCell = math.max(0, cursorCell - math.max(0, width - cursorCharWidth))
     // Combining marks of a glyph that was scrolled off go with it.
     val startIdx =
-      if startCell == 0 then 0 else skipZeroWidth(text, WCWidth.charIndexAtCell(text, startCell))
+      if startCell == 0 then 0 else WCWidth.skipZeroWidth(text, WCWidth.charIndexAtCell(text, startCell))
 
     val before = WCWidth.clipToCells(text.substring(math.min(startIdx, cur), cur), width)
     val rest   = text.substring(cur)
@@ -361,8 +361,8 @@ object MultiLineInput:
       if rest.isEmpty then (" ", "")
       else
         val cp = rest.codePointAt(0)
-        val n  = skipZeroWidth(rest, java.lang.Character.charCount(cp))
-        val w  = WCWidth.codePointWidth(cp)
+        val n  = WCWidth.skipZeroWidth(rest, java.lang.Character.charCount(cp))
+        val w  = WCWidth.widthAt(rest, 0)
         // A control or zero-width character would hide the cursor, and a glyph
         // wider than the row would overflow it.
         val glyph = if w < 1 || w > width then " " else rest.substring(0, n)
@@ -383,9 +383,3 @@ object MultiLineInput:
         Text(padded, base)
       )
     )
-
-  /** First index at or after `from` that does not hold a zero-width code point. */
-  private def skipZeroWidth(s: String, from: Int): Int =
-    var i = from
-    while i < s.length && WCWidth.codePointWidth(s.codePointAt(i)) == 0 do i += Character.charCount(s.codePointAt(i))
-    i

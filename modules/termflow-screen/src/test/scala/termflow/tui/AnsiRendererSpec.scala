@@ -639,6 +639,42 @@ class AnsiRendererSpec extends AnyFunSuite:
     // A dropped control character does not detach the mark that follows it.
     assert(printedText(diffOut(textRoot("e\u0007\u0301"))) == "e\u0301")
 
+  // Hebrew, Arabic, Thai and Devanagari words with their widths.
+  private val marked = List(
+    "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd"       -> 4,
+    "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f" -> 4,
+    "\u0e17\u0e35\u0e48\u0e19\u0e35\u0e48"             -> 2,
+    "\u0939\u093f\u0928\u094d\u0926\u0940"             -> 5
+  )
+
+  test("text after a word with combining marks is drawn in the next column"):
+    marked.foreach { (word, cells) =>
+      val row = AnsiRenderer.buildFrame(RootNode(10, 1, List(text(1, word), text(cells + 1, "|")), None)).cells(0)
+      assert(row.take(cells).map(_.glyph).mkString == word)
+      assert(row(cells).glyph == "|")
+      val inline   = RootNode(10, 1, List(text(1, word + "|")), None)
+      val terminal = new TerminalEmulator(10, 1)
+      terminal.write(diffOut(inline))
+      assert(terminal.rowText(1) == word + "|" + " " * (9 - cells))
+    }
+
+  test("the input cursor counts the cells of a word with combining marks"):
+    marked.foreach { (word, cells) =>
+      val input = InputNode(XCoord(1), YCoord(1), "> " + word, Style(), lineWidth = 12, prefixLength = 2)
+      assert(AnsiRenderer.buildFrame(RootNode(12, 1, Nil, Some(input))).cursor.map(_.x.value).contains(3 + cells))
+    }
+
+  test("marks of a glyph scrolled out of the input do not join the prefix"):
+    val letter           = "\u05e9\u05b8" // one cell
+    val input: InputNode = InputNode(XCoord(1), YCoord(1), "> " + letter * 8, Style(), lineWidth = 6, prefixLength = 2)
+    val frame            = AnsiRenderer.buildFrame(RootNode(6, 1, Nil, Some(input)))
+    assert(frame.cells(0).map(_.glyph).toList == List(">", " ") ++ List.fill(4)(letter))
+
+    // A cursor set between a letter and its mark, at the scroll edge, stays right of the prefix.
+    val inside: InputNode = input.copy(cursor = 2 + 2 * 5 + 1, lineWidth = 3)
+    val narrow            = AnsiRenderer.buildFrame(RootNode(6, 1, Nil, Some(inside)))
+    assert(narrow.cursor.map(_.x.value).contains(3))
+
   test("control characters in border glyphs and hand-built cells print as a space"):
     val chars = BorderChars('\u001b', '\u009b', '\n', '\u0000', '\t', '\r')
     val box   = BoxNode(XCoord(1), YCoord(1), 3, 3, Nil, Style(border = true, fg = Color.Red), chars)

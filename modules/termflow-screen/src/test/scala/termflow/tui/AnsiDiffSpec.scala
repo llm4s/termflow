@@ -30,7 +30,14 @@ class AnsiDiffSpec extends AnyFunSuite with ScalaCheckPropertyChecks:
 
   private val plainGlyphs   = List("a", "b", " ", " ", "│", "█")
   private val unusualGlyphs = List("界", "😀", "→", "é")
-  private val joinedGlyphs  = List("e\u0301", "❤\ufe0f", "👨\u200d💻")
+  private val joinedGlyphs = List(
+    "e\u0301",
+    "❤\ufe0f",
+    "👨\u200d💻",
+    "\u05e9\u05b8\u05c1",       // Hebrew letter with two points
+    "\u0928\u094d\u0926\u0940", // Devanagari cluster with a spacing vowel
+    "\u1112\u1161\u11ab"        // Hangul syllable from three jamo
+  )
 
   private val genStyle: Gen[Style] = Gen.oneOf(
     Style(),

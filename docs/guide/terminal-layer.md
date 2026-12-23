@@ -183,7 +183,8 @@ Up and Down keys. `ctx.config.mouse.enabled` tells the app which setting applies
 ## WCWidth — column-width arithmetic
 
 Some characters take up two columns (CJK ideographs, most emoji),
-some take zero (combining marks), some are control codes. Naïve
+some take zero (combining marks such as Hebrew points and Thai tone
+marks), some are control codes. Naïve
 `String.length` lies about the visual width.
 
 ```scala
@@ -198,6 +199,23 @@ WCWidth.stringWidth("こんにちは")   // 10 (5 wide chars × 2)
 The renderer uses these for layout, cursor placement, and diff
 emission. Prompt cursor math (`Prompt.cursorColumn`) is one place this
 shows up — typing `好` advances the cursor by two columns, not one.
+
+The widths follow Unicode 18.0.0:
+
+- Characters with East Asian Width `W` or `F` take two cells.
+- Combining marks and invisible format characters take none. So do the
+  vowels and final consonants of decomposed Hangul.
+- Everything else takes one cell. That includes characters of ambiguous
+  width, such as `→` and box drawing. Set your terminal to show these as
+  narrow, or borders will not line up.
+
+Some pictographs, such as `🖥️` and `❤️`, count as one cell, but some
+terminals draw them two cells wide. Avoid them in aligned rows.
+
+The ranges are in a generated file, `WidthTables.scala`. Do not edit it.
+To move to a newer Unicode version, change `VERSION` in
+`scripts/generate_width_tables.py`, run the script and commit the result.
+The script needs Python 3 and the network. The build needs neither.
 
 > File: `modules/termflow-terminal/src/main/scala/termflow/tui/WCWidth.scala`.
 

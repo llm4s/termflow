@@ -1,7 +1,8 @@
 # Wide-character (CJK / emoji) input handling
 
 CJK ideographs and most emoji take **two terminal cells**. Combining
-marks like the acute accent in `é = e + ́` take **zero**. Naïve
+marks like the acute accent in `é = e + ́`, Hebrew points and Thai tone
+marks take **zero**. Naïve
 `String.length` is wrong about both. Render and edit code that
 ignores this clips characters, miscounts cursor positions, and
 leaves stray cells when text shrinks.

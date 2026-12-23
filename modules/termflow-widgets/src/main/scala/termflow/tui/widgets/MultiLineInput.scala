@@ -353,7 +353,7 @@ object MultiLineInput:
     val startCell = math.max(0, cursorCell - math.max(0, width - cursorCharWidth))
     // Combining marks of a glyph that was scrolled off go with it.
     val startIdx =
-      if startCell == 0 then 0 else skipZeroWidth(text, WCWidth.charIndexAtCell(text, startCell))
+      if startCell == 0 then 0 else WCWidth.skipZeroWidth(text, WCWidth.charIndexAtCell(text, startCell))
 
     val before = WCWidth.clipToCells(text.substring(math.min(startIdx, cur), cur), width)
     val rest   = text.substring(cur)
@@ -361,7 +361,7 @@ object MultiLineInput:
       if rest.isEmpty then (" ", "")
       else
         val cp = rest.codePointAt(0)
-        val n  = skipZeroWidth(rest, java.lang.Character.charCount(cp))
+        val n  = WCWidth.skipZeroWidth(rest, java.lang.Character.charCount(cp))
         val w  = WCWidth.codePointWidth(cp)
         // A control or zero-width character would hide the cursor, and a glyph
         // wider than the row would overflow it.
@@ -383,9 +383,3 @@ object MultiLineInput:
         Text(padded, base)
       )
     )
-
-  /** First index at or after `from` that does not hold a zero-width code point. */
-  private def skipZeroWidth(s: String, from: Int): Int =
-    var i = from
-    while i < s.length && WCWidth.codePointWidth(s.codePointAt(i)) == 0 do i += Character.charCount(s.codePointAt(i))
-    i

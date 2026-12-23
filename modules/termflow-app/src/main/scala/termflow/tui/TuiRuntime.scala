@@ -110,12 +110,18 @@ trait CmdBus[Msg] extends RuntimeCtx[Msg] with CmdConsumer[Msg]:
  * while the runtime loop drains via `take` / `poll`.
  */
 final class LocalCmdBus[Msg](val terminal: TerminalBackend, val config: TermFlowConfig) extends CmdBus[Msg]:
-  private val queue                                   = new LinkedBlockingQueue[Cmd[Msg]]()
+  // Each command with what to run when it leaves the queue.
+  private val queue                                   = new LinkedBlockingQueue[(Cmd[Msg], () => Unit)]()
   private val subscriptions: java.util.List[Sub[Msg]] = new java.util.concurrent.CopyOnWriteArrayList[Sub[Msg]]()
-  override def publish(cmd: Cmd[Msg]): Unit           = queue.put(cmd)
-  override def take(): Cmd[Msg]                       = queue.take()
+  override def publish(cmd: Cmd[Msg]): Unit           = queue.put((cmd, () => ()))
+  override private[tui] def publishTick(cmd: Cmd[Msg], onTaken: () => Unit): Unit = queue.put((cmd, onTaken))
+  override def take(): Cmd[Msg]                                                   = taken(queue.take())
   override def poll(timeoutMillis: Long): Option[Cmd[Msg]] =
-    Option(queue.poll(timeoutMillis, TimeUnit.MILLISECONDS))
+    Option(queue.poll(timeoutMillis, TimeUnit.MILLISECONDS)).map(taken)
+  private def taken(entry: (Cmd[Msg], () => Unit)): Cmd[Msg] =
+    val (cmd, onTaken) = entry
+    onTaken()
+    cmd
   override def registerSub(sub: Sub[Msg]): Sub[Msg] =
     subscriptions.add(sub): Unit
     // Start any deferred-start machinery (e.g. Sub.Every's scheduler).

@@ -5,6 +5,7 @@ import termflow.tui.KeyDecoder.InputKey
 import java.io.Reader
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import scala.util.Failure
 import scala.util.Try
 
@@ -103,6 +104,10 @@ object Sub:
    * Each tick publishes `Cmd.GCmd(msg())` through `sink`. The thunk runs on
    * the scheduler owned by the sink's [[Clock]], so `msg()` must not block.
    *
+   * A tick is skipped, without calling `msg`, while the previous tick of this
+   * timer still waits for the runtime. So a slow `update` gets fewer ticks:
+   * to measure time, read [[RuntimeCtx.clock]] instead of counting ticks.
+   *
    * Ticks are scheduled through the clock resolved from `sink`: a
    * [[RuntimeCtx]] supplies its [[RuntimeCtx.clock]] (the real [[SystemClock]]
    * in production, a `ManualClock` under the testkit), while a bare
@@ -126,11 +131,15 @@ object Sub:
       private val lock                               = new Object
       @volatile private var active                   = true
       @volatile private var handle: Clock.Cancelable = null
+      private val tickWaiting                        = new AtomicBoolean(false)
+
+      private def tick(): Unit =
+        if tickWaiting.compareAndSet(false, true) then
+          sink.publishTick(Cmd.GCmd[Msg](msg()), () => tickWaiting.set(false))
 
       override def start(): Unit =
         lock.synchronized {
-          if handle == null && active then
-            handle = clock.schedulePeriodic(millis, () => sink.publishTick(Cmd.GCmd[Msg](msg())))
+          if handle == null && active then handle = clock.schedulePeriodic(millis, () => tick())
         }
 
       override def isActive: Boolean = active
@@ -360,8 +369,15 @@ trait EventSink[Msg]:
   /** Publish a command to be processed by the runtime loop. Thread-safe. */
   def publish(cmd: Cmd[Msg]): Unit
 
-  /** Publish a timer tick. Separate from [[publish]] so [[Devtools.wrap]] can drop ticks while paused. */
-  private[tui] def publishTick(cmd: Cmd[Msg]): Unit = publish(cmd)
+  /**
+   * Publish a timer tick. Separate from [[publish]] so [[Devtools.wrap]] can drop ticks while paused.
+   *
+   * `onTaken` must run once the tick no longer waits: the timer skips its ticks until then. A sink that cannot tell
+   * runs it at once.
+   */
+  private[tui] def publishTick(cmd: Cmd[Msg], onTaken: () => Unit): Unit =
+    publish(cmd)
+    onTaken()
 
 /**
  * Producer of events that can be started against a sink.

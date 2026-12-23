@@ -422,7 +422,8 @@ object EditorApp:
       m.activeBuffer.state,
       width = math.max(1, w),
       height = math.max(1, h - 1),
-      at = Coord(origin.x, origin.y + 1)
+      at = Coord(origin.x, origin.y + 1),
+      focused = m.focus == Focus.Editor
     )
     header :: body
 

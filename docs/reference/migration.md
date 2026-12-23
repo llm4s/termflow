@@ -41,6 +41,12 @@ clashes with a type of your own, import yours by name.
 `TuiTestDriver` has `find`, `findAll`, `focused` and `semantics`. See the
 [testing guide](../guide/testing.md#finding-elements-by-role-and-label).
 
+### `MultiLineInput.render` takes `focused`
+
+This is an addition: a new last parameter, `true` by default, so existing
+calls draw the same. Pass `false` when another element has the focus. The
+editor then draws no cursor and reports that it is not focused.
+
 ## From 0.4.0 to 0.5.0
 
 ### `AnsiRenderer` patch methods removed

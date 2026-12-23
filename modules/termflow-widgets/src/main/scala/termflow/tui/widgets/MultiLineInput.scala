@@ -254,19 +254,21 @@ object MultiLineInput:
    * row. Apps typically embed this in a `BoxNode` border for a nicer
    * visual; the widget doesn't draw the border itself.
    *
-   * The first row carries the [[Semantic]] of the whole editor. It is always
-   * reported as focused, because the editor always draws its cursor.
+   * The first row carries the [[Semantic]] of the whole editor.
    *
-   * @param state  Current editor state.
-   * @param width  Visible width in cells (rows are clipped past this).
-   * @param height Visible height in rows.
-   * @param at     Top-left of the viewport.
+   * @param state   Current editor state.
+   * @param width   Visible width in cells (rows are clipped past this).
+   * @param height  Visible height in rows.
+   * @param at      Top-left of the viewport.
+   * @param focused Whether the editor has the focus. When `false`, no cursor
+   *                is drawn and its row looks like any other row.
    */
   def render(
     state: State,
     width: Int,
     height: Int,
-    at: Coord = Coord(XCoord(1), YCoord(1))
+    at: Coord = Coord(XCoord(1), YCoord(1)),
+    focused: Boolean = true
   )(using theme: Theme): List[VNode] =
     if width <= 0 || height <= 0 then return Nil
     val s         = clamp(scrollFor(state, height))
@@ -278,7 +280,7 @@ object MultiLineInput:
     val rows: List[TextNode] = (viewBegin until viewEnd).toList.map { rowIdx =>
       val viewRow  = rowIdx - viewBegin
       val rowAt    = Coord(at.x, at.y + viewRow)
-      val isCursor = rowIdx == s.cursorRow
+      val isCursor = focused && rowIdx == s.cursorRow
       if isCursor then
         // Render the cursor row as a TextNode with a reverse-video cell
         // at the cursor column. Same pattern as TextField — the renderer
@@ -291,7 +293,7 @@ object MultiLineInput:
           else WCWidth.clipToCells(text, math.max(1, width - 1)) + "…"
         TextNode(rowAt.x, rowAt.y, List(Text(clipped, style)))
     }
-    val semantic = Semantic(Role.TextField, value = Some(s.text), focused = true)
+    val semantic = Semantic(Role.TextField, value = Some(s.text), focused = focused)
     rows.head.copy(semantic = Some(semantic)) :: rows.tail
 
   /** Adjust `scrollTop` so the cursor row is visible in `height` rows. */

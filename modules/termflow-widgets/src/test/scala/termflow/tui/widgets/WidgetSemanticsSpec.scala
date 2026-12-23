@@ -41,6 +41,28 @@ class WidgetSemanticsSpec extends AnyFunSuite:
       )
     }
 
+  test("an unfocused MultiLineInput draws no cursor and leaves the focus to another field"):
+    val state = MultiLineInput.State.of("a line that is too wide")
+    val nodes = MultiLineInput.render(state, width = 6, height = 2, focused = false)
+    assert(nodes.collect { case t: TextNode => t.txt.map(_.txt).mkString } == List("a lin…"))
+    assert(!nodes.collect { case t: TextNode => t.txt }.flatten.exists(_.style.reverse))
+    val ids = Vector("name", "bio").map(FocusId(_))
+    val rows = Vector(
+      Form.Row(ids(0), "Name:", f => TextField.view(TextField.State.of("Al"), focused = f)),
+      Form.Row(ids(1), "Bio:", f => BoxNode(1.x, 1.y, 6, 2, MultiLineInput.render(state, 6, 2, focused = f)))
+    )
+    val focus = FocusManager(ids, current = Some(ids(0)))
+    assert(
+      semantics(Form.column(rows, focus)*).map(s => (s.label, s.focused)) == List(("Name:", true), ("Bio:", false))
+    )
+    assert(semantics(Form.column(rows, focus.next)*).map(_.focused) == List(false, true))
+
+  test("MultiLineInput renders a state without lines as one empty line"):
+    val none = MultiLineInput.State(lines = Vector.empty)
+    assert(
+      semantics(MultiLineInput.render(none, 5, 2)*) == List(Semantic(Role.TextField, value = Some(""), focused = true))
+    )
+
   test("ListView reports real positions and the total for the visible rows"):
     val state         = ListView.State.of((1 to 10).map(i => s"item $i").toVector, visibleRows = 3)
     val (scrolled, _) = ListView.handleKey(state, KeyDecoder.InputKey.End)(_ => None)

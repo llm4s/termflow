@@ -42,7 +42,7 @@ their state. It is not drawn. Tests use it to
 | `Button` | `Button` | label, focused |
 | `CheckBox` | `CheckBox` | label, focused, checked |
 | `TextField` | `TextField` | value, focused |
-| `MultiLineInput` | `TextField` | value; always focused, because it always draws its cursor |
+| `MultiLineInput` | `TextField` | value, focused |
 | `ListView` | `List` | focused |
 | a row of `ListView` | `ListItem` | label, selected, position |
 | `Dialogs.*`, `KeymapHelp` | `Dialog` | title as label, message or path as value, and its fields, lists and buttons |

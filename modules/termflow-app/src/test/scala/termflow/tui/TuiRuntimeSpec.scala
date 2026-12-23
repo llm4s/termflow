@@ -828,9 +828,7 @@ class TuiRuntimeSpec extends AnyFunSuite:
         Tui(0, Cmd.NoCmd)
       override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
         val n = handled.incrementAndGet()
-        // Each handled command schedules a render-triggering NoCmd, so the
-        // tail of the burst piles up more than 4096 NoCmds and overflows the
-        // per-frame coalescing cap. The final command tears the loop down.
+        // The final command tears the loop down.
         if n >= Burst then Tui(model, Cmd.Exit) else Tui(model, Cmd.NoCmd)
       override def view(model: Int): RootNode             = RootNode(80, 24, children = List.empty, input = None)
       override def toMsg(input: PromptLine): Result[Unit] = Right(())
@@ -841,3 +839,41 @@ class TuiRuntimeSpec extends AnyFunSuite:
     assert(handled.get() == Burst, s"every burst command must be handled; saw ${handled.get()}")
     assert(frames.get() >= 1, "the burst should coalesce into at least one rendered frame")
     assert(frames.get() < Burst, s"thousands of commands must coalesce into few frames; saw ${frames.get()}")
+
+  /** Queues `messages` before the loop starts and returns how many were handled at each frame. */
+  private def framesDuringBacklog(messages: Int, updateMillis: Long): List[Int] =
+    val drawnAt = new AtomicReference[List[Int]](Nil)
+
+    object App extends TuiApp[Int, Unit]:
+      override def init(ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        (1 to messages).foreach(_ => ctx.publish(Cmd.GCmd(())))
+        Tui(0)
+      override def update(model: Int, msg: Unit, ctx: RuntimeCtx[Unit]): Tui[Int, Unit] =
+        if updateMillis > 0 then Thread.sleep(updateMillis)
+        Tui(model + 1)
+      override def view(model: Int): RootNode =
+        drawnAt.updateAndGet(_ :+ model): Unit
+        RootNode(80, 24, children = List.empty, input = None)
+      override def toMsg(input: PromptLine): Result[Unit] = Right(())
+
+    val renderer = new TuiRenderer:
+      override def render(
+        textNode: RootNode,
+        err: Option[TermFlowError],
+        terminal: TerminalBackend,
+        renderMetrics: RenderMetrics
+      ): Unit = if drawnAt.get().last == messages then throw new InterruptedException("all handled")
+
+    intercept[InterruptedException]:
+      TuiRuntime.run(app = App, renderer = renderer, terminalBackend = new TestTerminalBackend, config = TestConfig)
+    drawnAt.get()
+
+  test("a slow update still draws while messages are waiting"):
+    // At least 1 s of work. A slower machine only draws more often.
+    val drawnAt = framesDuringBacklog(messages = 200, updateMillis = 5)
+    assert(drawnAt.size >= 3, s"messages handled at each frame: $drawnAt")
+
+  test("a burst of fast messages shares frames"):
+    // Normally one frame. A busy machine can stall for longer than the drain limit, which adds a frame.
+    val drawnAt = framesDuringBacklog(messages = 100, updateMillis = 0)
+    assert(drawnAt.size < 10, s"messages handled at each frame: $drawnAt")

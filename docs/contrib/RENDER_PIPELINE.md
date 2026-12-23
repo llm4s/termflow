@@ -7,7 +7,7 @@ TermFlow now uses a coalesced runtime scheduler with framebuffer diff rendering 
 ```text
 state events
   -> mark frame dirty
-  -> coalesce queued commands
+  -> coalesce queued commands (up to 4,096, or 100 ms)
   -> build latest view (once per commit)
   -> materialize next frame buffer
   -> diff(previous, current)

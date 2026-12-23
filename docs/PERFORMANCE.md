@@ -44,7 +44,7 @@ the log:
 | `changedCells` | Cells that differ from the frame before, added up |
 | `bytes` | Bytes written to the terminal for all frames |
 | `coalescedFrames` | Frames that included more commands waiting in the queue |
-| `coalescedCommands` | Those extra commands. One message can count twice: once for itself and once for the `Cmd` that `update` returned |
+| `coalescedCommands` | Those extra commands. One message can count twice: once for itself and once for the `Cmd` that `update` returned, unless that is `Cmd.NoCmd` |
 
 What to look for:
 
@@ -92,11 +92,11 @@ inside a collapsed parent.
 Both run on the one thread that also draws. While they work, nothing else
 happens.
 
-A timer makes a slow `update` worse. If each tick takes longer to handle than
-the time to the next one, the queue never gets empty, and the runtime handles
-up to 4,096 waiting commands before it draws again. With a 50 ms timer and an
-`update` that took 75 ms, a test app drew **one** frame in the 12 seconds it
-ran.
+A timer makes a slow `update` worse. The runtime handles waiting messages
+for up to 100 ms before it draws again, so the screen keeps changing. But if
+each tick takes longer to handle than the time to the next one, the queue never
+gets empty. It keeps growing, and a key press waits behind all the ticks that
+came before it.
 
 - Move slow work to a `Future` with `Cmd.FCmd` or `Cmd.asyncResult`. See
   [Async work](tut/03-async.md).

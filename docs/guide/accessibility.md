@@ -86,6 +86,10 @@ flag and either skip rendering or fall back to a static representation.
 
 The Elm-style architecture (`update` is pure, `view` is a function of
 the model) means the rendered frame is fully determined by the model.
-That's a foundation accessibility tooling can build on — semantic
-annotations, a linear/announcement renderer, or a screen-reader bridge.
-Those are post-1.0 work; see the roadmap for current status.
+That's a foundation accessibility tooling can build on.
+
+The main widgets also describe their
+[role, label and state](widgets.md#roles-labels-and-state). For now only
+tests use this. A linear/announcement renderer or a screen-reader bridge
+could build on it; those are post-1.0 work, see the roadmap for current
+status.

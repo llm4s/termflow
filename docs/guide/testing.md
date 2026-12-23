@@ -50,6 +50,10 @@ class TuiTestDriver[Model, Msg]:
   def cmds:      List[Cmd[Msg]]
   def observedErrors: List[TermFlowError]
   def frame:     RenderFrame
+  def semantics: List[Semantic]
+  def find(role: Role, label: String): Semantic
+  def findAll(role: Role): List[Semantic]
+  def focused:   Option[Semantic]
 ```
 
 ## Driving `Sub.Every` with virtual time
@@ -112,6 +116,45 @@ clock.advance(300.millis)                            // tick() fires 3 times
 
 `ManualClock.advance` only runs the scheduled callbacks. To drive an app, use
 `advanceTime`, which also runs `update` between them.
+
+## Finding elements by role and label
+
+The [built-in widgets](widgets.md#roles-labels-and-state) say what they are,
+not only how they look. A test can ask for "the focused Save button" and keeps
+passing when the layout changes:
+
+```scala
+import termflow.tui.Role
+
+assert(driver.find(Role.Button, "Save").focused)
+assert(driver.find(Role.TextField, "Name:").value.contains("alice"))
+assert(driver.focused.exists(_.label == "Save"))
+
+val items = driver.findAll(Role.ListItem)
+assert(items.find(_.selected).flatMap(_.position).contains((3, 10)))   // item 3 of 10
+```
+
+- `find` needs exactly one element with that role and that exact label. If there
+  is none, or more than one, it fails and lists the elements it could choose from.
+- `findAll` returns every element with a role, in drawing order.
+- `focused` is the innermost focused element. In a dialog with a focused button,
+  that is the button.
+- `semantics` is the whole tree.
+
+A list only reports the rows it draws, but each row has its real position and
+the full total.
+
+**Modal dialogs.** While an overlay with `inputCapture = InputCapture.Modal` is
+open, only the topmost such overlay is searched. Every helper in `Dialogs`, and
+`KeymapHelp.overlay`, makes one. A dialog that you draw as ordinary nodes, or
+in an overlay without `Modal`, does not hide the page behind it. Popups drawn
+above the modal overlay are not searched either.
+
+**`Dialogs.textInput`.** The focused element is the OK or Cancel button that you
+marked as focused, not the text field, even though the cursor is in the field.
+
+These queries say nothing about colours or positions. Use the frame or a golden
+snapshot for those.
 
 ## Asserting on the frame
 

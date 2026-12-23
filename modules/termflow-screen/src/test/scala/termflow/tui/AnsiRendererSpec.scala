@@ -100,7 +100,7 @@ class AnsiRendererSpec extends AnyFunSuite:
     assert(out.contains("└"))
     assert(!out.contains("╭"), "default chars should be sharp, not rounded")
 
-    val rounded = root.copy(children = root.children.collect { case b @ BoxNode(_, _, _, _, _, _, _) =>
+    val rounded = root.copy(children = root.children.collect { case b @ BoxNode(_, _, _, _, _, _, _, _) =>
       b.copy(chars = BorderChars.rounded)
     })
     val outR = diffOut(rounded)

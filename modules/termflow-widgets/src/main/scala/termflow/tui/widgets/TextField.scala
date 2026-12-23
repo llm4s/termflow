@@ -249,22 +249,26 @@ object TextField:
     val showPlaceholder = state.buffer.isEmpty && !focused && state.placeholder.nonEmpty
     val display         = if showPlaceholder then state.placeholder else state.buffer
 
+    val semantic = Some(Semantic(Role.TextField, value = Some(state.buffer), focused = focused))
+
     if focused then
-      MultiLineInput.renderCursorRow(
-        state.buffer,
-        state.cursor,
-        width,
-        at,
-        base = Style(fg = theme.primary),
-        cursorStyle = theme.inverse
-      )
+      MultiLineInput
+        .renderCursorRow(
+          state.buffer,
+          state.cursor,
+          width,
+          at,
+          base = Style(fg = theme.primary),
+          cursorStyle = theme.inverse
+        )
+        .copy(semantic = semantic)
     else
       // Placeholder text renders dimmed in the theme's secondary slot
       // so users can tell the sample value isn't real input.
       val style =
         if showPlaceholder then Style(fg = theme.secondary, dim = true, italic = true)
         else Style(fg = theme.foreground)
-      TextNode(at.x, at.y, List(Text(WCWidth.fitToCells(WCWidth.expandTabs(display), width), style)))
+      TextNode(at.x, at.y, List(Text(WCWidth.fitToCells(WCWidth.expandTabs(display), width), style)), semantic)
 
   /** Width of a `TextField` rendered with the given `lineWidth`. */
   def width(lineWidth: Int): Int = math.max(1, lineWidth)

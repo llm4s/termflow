@@ -224,11 +224,13 @@ enum VNode:
    * @param x The 1-based column of the first character.
    * @param y The 1-based row.
    * @param txt One or more [[Text]] segments, concatenated left-to-right.
+   * @param semantic What the node means, for tests and assistive tools. Not drawn.
    */
   case TextNode(
     override val x: XCoord,
     override val y: YCoord,
-    txt: List[Text]
+    txt: List[Text],
+    override val semantic: Option[Semantic] = None
   )
 
   /**
@@ -249,6 +251,7 @@ enum VNode:
    * @param chars Box-drawing glyphs used when the border is on.
    *              Pick one of [[BorderChars.sharp]] / [[BorderChars.rounded]] /
    *              [[BorderChars.double]] / [[BorderChars.ascii]] or roll your own.
+   * @param semantic What the node means, for tests and assistive tools. Not drawn.
    */
   case BoxNode(
     override val x: XCoord,
@@ -257,7 +260,8 @@ enum VNode:
     override val height: Int,
     children: List[VNode],
     override val style: Style = Style(),
-    chars: BorderChars = BorderChars.sharp
+    chars: BorderChars = BorderChars.sharp,
+    override val semantic: Option[Semantic] = None
   )
 
   /**
@@ -276,6 +280,7 @@ enum VNode:
    * @param prefixLength Number of leading characters that belong to a fixed
    *                     prefix (e.g. `">>> "`) and should be pinned to the
    *                     left edge even when the viewport scrolls.
+   * @param semantic What the node means, for tests and assistive tools. Not drawn.
    */
   case InputNode(
     override val x: XCoord,
@@ -284,20 +289,21 @@ enum VNode:
     override val style: Style,
     cursor: Int = -1,
     lineWidth: Int = 0,
-    prefixLength: Int = 0
+    prefixLength: Int = 0,
+    override val semantic: Option[Semantic] = None
   )
 
   /** Top-left column of this node (1-based). */
   def x: XCoord = this match
-    case TextNode(x, _, _)              => x
-    case BoxNode(x, _, _, _, _, _, _)   => x
-    case InputNode(x, _, _, _, _, _, _) => x
+    case TextNode(x, _, _, _)              => x
+    case BoxNode(x, _, _, _, _, _, _, _)   => x
+    case InputNode(x, _, _, _, _, _, _, _) => x
 
   /** Top-left row of this node (1-based). */
   def y: YCoord = this match
-    case TextNode(_, y, _)              => y
-    case BoxNode(_, y, _, _, _, _, _)   => y
-    case InputNode(_, y, _, _, _, _, _) => y
+    case TextNode(_, y, _, _)              => y
+    case BoxNode(_, y, _, _, _, _, _, _)   => y
+    case InputNode(_, y, _, _, _, _, _, _) => y
 
   /**
    * Width of this node in cells.
@@ -307,22 +313,40 @@ enum VNode:
    * `AnsiRenderer.buildFrame` for authoritative layout.
    */
   def width: Int = this match
-    case TextNode(_, _, _)                => 1
-    case BoxNode(_, _, width, _, _, _, _) => width
-    case InputNode(_, _, prompt, _, _, lineWidth, _) =>
+    case TextNode(_, _, _, _)                => 1
+    case BoxNode(_, _, width, _, _, _, _, _) => width
+    case InputNode(_, _, prompt, _, _, lineWidth, _, _) =>
       if lineWidth > 0 then lineWidth else WCWidth.stringWidth(prompt) + 1
 
   /** Height of this node in cells. Always `1` for text and input nodes. */
   def height: Int = this match
-    case TextNode(_, _, _)                 => 1
-    case BoxNode(_, _, _, height, _, _, _) => height
-    case InputNode(_, _, _, _, _, _, _)    => 1
+    case TextNode(_, _, _, _)                 => 1
+    case BoxNode(_, _, _, height, _, _, _, _) => height
+    case InputNode(_, _, _, _, _, _, _, _)    => 1
 
   /** The style applied to this node. [[TextNode]] styles live on its segments. */
   def style: Style = this match
-    case TextNode(_, _, _)                  => Style()
-    case BoxNode(_, _, _, _, _, style, _)   => style
-    case InputNode(_, _, _, style, _, _, _) => style
+    case TextNode(_, _, _, _)                  => Style()
+    case BoxNode(_, _, _, _, _, style, _, _)   => style
+    case InputNode(_, _, _, style, _, _, _, _) => style
+
+  /** What this node means, if it says so. */
+  def semantic: Option[Semantic] = this match
+    case TextNode(_, _, _, semantic)              => semantic
+    case BoxNode(_, _, _, _, _, _, _, semantic)   => semantic
+    case InputNode(_, _, _, _, _, _, _, semantic) => semantic
+
+  /**
+   * Name the element this node draws, unless it already has a label. A box
+   * that is not an element itself passes the label on to its children.
+   */
+  def labelled(label: String): VNode =
+    val named = semantic.map(s => if s.label.isEmpty then s.copy(label = label) else s)
+    this match
+      case t: TextNode                      => t.copy(semantic = named)
+      case b: BoxNode if b.semantic.isEmpty => b.copy(children = b.children.map(_.labelled(label)))
+      case b: BoxNode                       => b.copy(semantic = named)
+      case i: InputNode                     => i.copy(semantic = named)
 
 /**
  * Compatibility alias so call sites can reference `TextNode` unqualified

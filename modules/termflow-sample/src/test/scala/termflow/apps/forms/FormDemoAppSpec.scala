@@ -5,6 +5,8 @@ import termflow.apps.forms.FormDemoApp.*
 import termflow.testkit.GoldenSupport
 import termflow.testkit.TuiTestDriver
 import termflow.tui.KeyDecoder.InputKey
+import termflow.tui.Role
+import termflow.tui.Semantic
 
 class FormDemoAppSpec extends AnyFunSuite with GoldenSupport:
 
@@ -240,35 +242,31 @@ class FormDemoAppSpec extends AnyFunSuite with GoldenSupport:
     assert(n.lookup(InputKey.CharKey('q')).contains(Msg.Quit))
     assert(n.lookup(InputKey.CharKey('Q')).contains(Msg.Quit))
 
-  // --- frame structure -----------------------------------------------------
+  // --- what the user sees -----------------------------------------------------
 
-  test("only the focused TextField row paints an inverse-video cursor cell"):
-    val d     = driver()
-    val frame = d.frame
-    val nameRowIdx = (0 until frame.height).indexWhere { r =>
-      (0 until frame.width).map(c => frame.cells(r)(c).ch).mkString.contains("Name:")
-    }
-    assert(nameRowIdx >= 0)
-    val row         = frame.cells(nameRowIdx)
-    val cursorCells = (0 until frame.width).count(c => row(c).style.reverse)
-    assert(cursorCells == 1, s"expected exactly one inverse cell on the focused row; saw $cursorCells")
-
-  test("after Tab, the cursor block moves from Name row to Email row"):
+  test("typed text shows in the focused field only"):
     val d = driver()
-    d.send(Msg.NextFocus)
-    val frame = d.frame
-    val emailRowIdx = (0 until frame.height).indexWhere { r =>
-      (0 until frame.width).map(c => frame.cells(r)(c).ch).mkString.contains("Email:")
+    typeKeys(d, "alice")
+    assert(d.focused.contains(Semantic(Role.TextField, "Name:", Some("alice"), focused = true)))
+    assert(
+      d.findAll(Role.TextField).filterNot(_.focused).map(f => (f.label, f.value)) ==
+        List(("Email:", Some("")), ("Bio:", Some("")))
+    )
+
+  test("Tab moves the visible focus through the fields and buttons"):
+    val d = driver()
+    val expected = List(
+      Role.TextField -> "Email:",
+      Role.TextField -> "Bio:",
+      Role.Button    -> "Submit",
+      Role.Button    -> "Reset",
+      Role.TextField -> "Name:"
+    )
+    expected.foreach { (role, label) =>
+      d.send(Msg.NextFocus)
+      assert(d.find(role, label).focused)
+      assert(d.focused.map(s => (s.role, s.label)).contains((role, label)))
     }
-    val nameRowIdx = (0 until frame.height).indexWhere { r =>
-      (0 until frame.width).map(c => frame.cells(r)(c).ch).mkString.contains("Name:")
-    }
-    val emailHasCursor =
-      (0 until frame.width).exists(c => frame.cells(emailRowIdx)(c).style.reverse)
-    val nameHasCursor =
-      (0 until frame.width).exists(c => frame.cells(nameRowIdx)(c).style.reverse)
-    assert(emailHasCursor, "expected cursor on Email row")
-    assert(!nameHasCursor, "expected no cursor on Name row")
 
   test("bottom status bar paints theme.primary bg so it's visible on any terminal"):
     // Pins the fix for the 'theme invisible on black monitor' bug: the

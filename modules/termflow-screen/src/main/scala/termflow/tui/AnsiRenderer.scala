@@ -248,7 +248,7 @@ object AnsiRenderer:
    * fill the whole frame; apps that want a margin should wrap their layout
    * in an outer `Column`/`Row` with a `Spacer`.
    */
-  private def layoutChildren(root: RootNode): List[VNode] =
+  private[tui] def layoutChildren(root: RootNode): List[VNode] =
     root.layout match
       case Some(layout) =>
         Layout.resolveTo(
@@ -317,12 +317,12 @@ object AnsiRenderer:
   /** Build a full terminal frame from a root node for diff-based rendering. */
   def buildFrame(root: RootNode): RenderFrame =
     def nodeExtents(node: VNode): (Int, Int) = node match
-      case TextNode(x, y, segments) =>
+      case TextNode(x, y, segments, _) =>
         val textWidth = segments.foldLeft(0)((acc, seg) => acc + WCWidth.stringWidth(seg.txt))
         val right     = x.value + math.max(0, textWidth - 1)
         (right, y.value)
 
-      case BoxNode(x, y, w, h, children, _, _) =>
+      case BoxNode(x, y, w, h, children, _, _, _) =>
         val boxRight = x.value + math.max(0, w - 1)
         val boxBot   = y.value + math.max(0, h - 1)
         children.foldLeft((boxRight, boxBot)) { case ((mx, my), child) =>
@@ -430,14 +430,14 @@ object AnsiRenderer:
         if w > 1 && h > 1 then putCell(x + w - 1, y + h - 1, RenderCell(chars.bottomRight, style))
 
     def drawNode(node: VNode): Unit = node match
-      case TextNode(x, y, segments) =>
+      case TextNode(x, y, segments, _) =>
         var col = x.value
         segments.foreach { case Text(str, style) =>
           drawString(col, y.value, str, style)
           col += WCWidth.stringWidth(str)
         }
 
-      case BoxNode(x, y, w, h, children, style, chars) =>
+      case BoxNode(x, y, w, h, children, style, chars, _) =>
         if style.border then drawBorder(x.value, y.value, w, h, Style(fg = style.fg), chars)
         children.foreach(drawNode)
 

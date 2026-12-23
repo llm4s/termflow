@@ -3,6 +3,44 @@
 Before 1.0, a minor release (`0.y.z` → `0.(y+1).0`) may include breaking
 changes. This page lists them, followed by the main additions since 0.2.0.
 
+## From 0.5.x to 0.6.0
+
+### Drawing nodes have a `semantic` field
+
+`TextNode`, `BoxNode` and `InputNode` have a new last field, `semantic`. It
+describes what the node means and does not change the screen. It defaults to
+`None`, so code that creates nodes still compiles. A pattern that lists every
+field needs one more `_`:
+
+```scala
+// Before
+node match
+  case TextNode(x, y, txt)                                     => ...
+  case BoxNode(x, y, w, h, children, style, chars)             => ...
+  case InputNode(x, y, prompt, style, cursor, width, prefix)   => ...
+
+// After
+node match
+  case TextNode(x, y, txt, _)                                   => ...
+  case BoxNode(x, y, w, h, children, style, chars, _)           => ...
+  case InputNode(x, y, prompt, style, cursor, width, prefix, _) => ...
+```
+
+A type pattern such as `case t: TextNode => t.txt` does not break when a field
+is added.
+
+If you rebuild a node, use `copy`, or pass `semantic` on, so that it is not
+lost. A test that compares a whole widget node with `==` must now expect the
+`semantic` too.
+
+`Role` and `Semantic` are new names in `termflow.tui`. If a wildcard import now
+clashes with a type of your own, import yours by name.
+
+### Tests can find elements by role and label
+
+`TuiTestDriver` has `find`, `findAll`, `focused` and `semantics`. See the
+[testing guide](../guide/testing.md#finding-elements-by-role-and-label).
+
 ## From 0.4.0 to 0.5.0
 
 ### `AnsiRenderer` patch methods removed

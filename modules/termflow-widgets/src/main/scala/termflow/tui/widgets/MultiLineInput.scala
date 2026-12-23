@@ -254,6 +254,9 @@ object MultiLineInput:
    * row. Apps typically embed this in a `BoxNode` border for a nicer
    * visual; the widget doesn't draw the border itself.
    *
+   * The first row carries the [[Semantic]] of the whole editor. It is always
+   * reported as focused, because the editor always draws its cursor.
+   *
    * @param state  Current editor state.
    * @param width  Visible width in cells (rows are clipped past this).
    * @param height Visible height in rows.
@@ -272,7 +275,7 @@ object MultiLineInput:
     val style     = Style(fg = theme.foreground, bg = theme.background)
 
     val cursorStyle = theme.inverse
-    val rows = (viewBegin until viewEnd).toList.map { rowIdx =>
+    val rows: List[TextNode] = (viewBegin until viewEnd).toList.map { rowIdx =>
       val viewRow  = rowIdx - viewBegin
       val rowAt    = Coord(at.x, at.y + viewRow)
       val isCursor = rowIdx == s.cursorRow
@@ -288,7 +291,8 @@ object MultiLineInput:
           else WCWidth.clipToCells(text, math.max(1, width - 1)) + "…"
         TextNode(rowAt.x, rowAt.y, List(Text(clipped, style)))
     }
-    rows
+    val semantic = Semantic(Role.TextField, value = Some(s.text), focused = true)
+    rows.head.copy(semantic = Some(semantic)) :: rows.tail
 
   /** Adjust `scrollTop` so the cursor row is visible in `height` rows. */
   def scrollFor(state: State, height: Int): State =
@@ -325,7 +329,7 @@ object MultiLineInput:
     at: Coord,
     base: Style,
     cursorStyle: Style
-  ): VNode =
+  ): TextNode =
     val width   = math.max(1, viewportWidth)
     val clamped = math.max(0, math.min(line.length, cursorCol))
     // Step back to the start of the grapheme, so a cursor inside one never splits it.

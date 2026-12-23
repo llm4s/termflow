@@ -31,6 +31,42 @@ Most widgets follow a three-piece pattern:
 Stateless widgets (`Button`, `RadioGroup`, `ProgressBar`, `Spinner`,
 `StatusBar`, `Separator`) skip step 2 — they only render.
 
+## Roles, labels and state
+
+Some widgets also describe themselves with a `Semantic`: a role, a label and
+their state. It is not drawn. Tests use it to
+[find elements](testing.md#finding-elements-by-role-and-label).
+
+| Widget | Role | What it reports |
+| --- | --- | --- |
+| `Button` | `Button` | label, focused |
+| `CheckBox` | `CheckBox` | label, focused, checked |
+| `TextField` | `TextField` | value, focused |
+| `MultiLineInput` | `TextField` | value; always focused, because it always draws its cursor |
+| `ListView` | `List` | focused |
+| a row of `ListView` | `ListItem` | label, selected, position |
+| `Dialogs.*`, `KeymapHelp` | `Dialog` | title as label, message or path as value, and its fields, lists and buttons |
+
+The other widgets do not describe themselves yet.
+
+`Form.column` gives a field the label of its row, exactly as written, so the
+row `"Name:"` holds the field `"Name:"`. Outside a form, name a field or a list
+with `labelled`:
+
+```scala
+TextField.view(query, focused = true).labelled("Search")
+```
+
+Give your own nodes a `Semantic` in the same way as the widgets do:
+
+```scala
+TextNode(1.x, 1.y, List("<Save>".text), semantic = Some(Semantic(Role.Button, "Save")))
+```
+
+If one node draws several elements, list them in `children`. If the screen hides
+a text, such as a password, never put the real text in `value`. `TextField`
+reports the text it is given, so give it the masked text.
+
 ## Inputs
 
 ### TextField

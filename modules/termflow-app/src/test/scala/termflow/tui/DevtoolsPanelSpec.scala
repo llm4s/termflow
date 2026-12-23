@@ -170,10 +170,10 @@ class DevtoolsPanelSpec extends AnyFunSuite:
     val h = Devtools.History.empty[String, Int](8).record("中" * 30, 1, atMillis = 0L)
     val v = Devtools.Panel.view(h, cursor = 0, width = 40, visibleRows = 2, title = "历史" * 15)
     v match
-      case BoxNode(_, _, _, _, children, _, _) =>
+      case BoxNode(_, _, _, _, children, _, _, _) =>
         children.foreach {
-          case TextNode(_, _, runs) => assert(runs.map(r => WCWidth.stringWidth(r.txt)).sum == 40)
-          case other                => fail(s"unexpected $other")
+          case TextNode(_, _, runs, _) => assert(runs.map(r => WCWidth.stringWidth(r.txt)).sum == 40)
+          case other                   => fail(s"unexpected $other")
         }
       case other => fail(s"unexpected $other")
 

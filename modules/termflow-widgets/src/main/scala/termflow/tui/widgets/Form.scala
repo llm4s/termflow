@@ -40,7 +40,8 @@ import termflow.tui.TuiPrelude.*
  * @param id      Stable [[FocusId]] for the row — passed to the
  *                FocusManager for navigation.
  * @param label   Label rendered to the left of the widget. Empty
- *                string yields no label cell, just the widget.
+ *                string yields no label cell, just the widget. Also names
+ *                the widget's [[Semantic]] when that has no label itself.
  * @param widget  Render callback receiving `focused: Boolean` and
  *                returning the row's `VNode`.
  * @param height  Cell height the row will occupy. Defaults to `1`.
@@ -91,7 +92,7 @@ object Form:
         builder += TextNode(at.x, row.y, List(Text(padded, labelStyle)))
       // Widget rendered at (at.x + labelWidth, row).
       val widgetCol = if labelWidth > 0 then at.x + labelWidth else at.x
-      val widget    = r.widget(focused)
+      val widget    = r.widget(focused).labelled(r.label)
       builder += Layout.translate(widget, dx = widgetCol.value - 1, dy = row - 1)
 
       // Inline error row (one cell below the field) when present.

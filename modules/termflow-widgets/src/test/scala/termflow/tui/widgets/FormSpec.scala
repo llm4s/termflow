@@ -37,7 +37,7 @@ class FormSpec extends AnyFunSuite:
   test("rows are positioned vertically with the configured gap") {
     val fm    = FocusManager(Vector(NameId, OkId, NoteId))
     val nodes = Form.column(sampleRows, fm, at = Coord(2.x, 5.y), gap = 1)
-    val ys    = nodes.collect { case TextNode(_, y, _) => y.value }
+    val ys    = nodes.collect { case TextNode(_, y, _, _) => y.value }
     // The label TextNodes should be at y=5 (Name) and y=7 (Agree, after gap of 1).
     assert(ys.contains(5))
     assert(ys.contains(7))
@@ -61,7 +61,7 @@ class FormSpec extends AnyFunSuite:
     val errors = Map("name" -> "is required")
     val nodes  = Form.column(rows, fm, errors = errors)
     val errNode = nodes.collectFirst {
-      case TextNode(_, _, runs) if runs.exists(_.txt.contains("is required")) => runs.head
+      case TextNode(_, _, runs, _) if runs.exists(_.txt.contains("is required")) => runs.head
     }
     assert(errNode.isDefined, "expected an error TextNode")
   }
@@ -77,8 +77,8 @@ class FormSpec extends AnyFunSuite:
     def label(text: String, labelWidth: Int): String =
       val rows = Vector(Form.Row(FocusId("x"), text, focused => Button("b", focused)))
       Form.column(rows, FocusManager(Vector(FocusId("x"))), labelWidth = labelWidth).head match
-        case TextNode(_, _, runs) => runs.map(_.txt).mkString
-        case other                => fail(s"unexpected node: $other")
+        case TextNode(_, _, runs, _) => runs.map(_.txt).mkString
+        case other                   => fail(s"unexpected node: $other")
     assert(label("名前", labelWidth = 6) == "名前  ")
     assert(label("🎉🎉🎉", labelWidth = 5) == "🎉🎉 ")
   }

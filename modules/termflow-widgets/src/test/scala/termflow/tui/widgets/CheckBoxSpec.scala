@@ -9,8 +9,8 @@ class CheckBoxSpec extends AnyFunSuite:
   given Theme = Theme.dark
 
   private def textOf(node: VNode): String = node match
-    case TextNode(_, _, runs) => runs.map(_.txt).mkString
-    case _                    => fail(s"expected TextNode, got $node")
+    case TextNode(_, _, runs, _) => runs.map(_.txt).mkString
+    case _                       => fail(s"expected TextNode, got $node")
 
   test("checked Unicode renders ☒ and the label") {
     val cb = CheckBox(label = "Autosave", checked = true)
@@ -35,7 +35,7 @@ class CheckBoxSpec extends AnyFunSuite:
   test("focused checkbox bolds its label") {
     val cb = CheckBox("X", checked = false, focused = true)
     cb match
-      case TextNode(_, _, runs) =>
+      case TextNode(_, _, runs, _) =>
         // The label run (after the marker + space) should be bold.
         assert(runs.last.style.bold, s"focused label should be bold, got ${runs.last.style}")
       case other => fail(s"unexpected node: $other")
@@ -44,8 +44,8 @@ class CheckBoxSpec extends AnyFunSuite:
   test("unfocused checkbox does not bold its label") {
     val cb = CheckBox("X", checked = false, focused = false)
     cb match
-      case TextNode(_, _, runs) => assert(!runs.last.style.bold)
-      case other                => fail(s"unexpected node: $other")
+      case TextNode(_, _, runs, _) => assert(!runs.last.style.bold)
+      case other                   => fail(s"unexpected node: $other")
   }
 
   test("CheckBox.glyph maps every (checked, unicode) combo") {
@@ -63,7 +63,7 @@ class CheckBoxSpec extends AnyFunSuite:
   test("CheckBox is positioned at the supplied coordinate") {
     val cb = CheckBox("x", checked = false, at = Coord(10.x, 5.y))
     cb match
-      case TextNode(x, y, _) =>
+      case TextNode(x, y, _, _) =>
         assert(x.value == 10)
         assert(y.value == 5)
       case other => fail(s"unexpected node: $other")

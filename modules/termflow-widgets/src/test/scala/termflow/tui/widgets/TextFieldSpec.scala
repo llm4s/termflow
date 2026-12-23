@@ -273,7 +273,7 @@ class TextFieldSpec extends AnyFunSuite:
   /** Focused row split at the cursor: `(before, cursor cell, after)`. */
   private def focusedRow(buffer: String, cursor: Int, lineWidth: Int): (String, String, String) =
     TextField.view(TextField.State(buffer, cursor), lineWidth = lineWidth, focused = true) match
-      case TextNode(_, _, List(before, cell, after)) =>
+      case TextNode(_, _, List(before, cell, after), _) =>
         assert(cell.style == Theme.dark.inverse)
         (before.txt, cell.txt, after.txt)
       case other => fail(s"expected three segments, got $other")

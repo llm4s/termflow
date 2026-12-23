@@ -484,14 +484,14 @@ object Layout:
 
   /** Natural `(width, height)` of a concrete [[VNode]]. */
   def measureVNode(v: VNode): (Int, Int) = v match
-    case TextNode(_, _, segments) =>
+    case TextNode(_, _, segments, _) =>
       // Rendered cell width, not UTF-16 length: wide (CJK/emoji) and
       // combining text must measure the same here as the renderer draws,
       // or siblings, fills, and hit-test zones land at the wrong column.
       val width = segments.foldLeft(0)((acc, seg) => acc + WCWidth.stringWidth(seg.txt))
       (width, 1)
 
-    case BoxNode(_, _, w, h, _, _, _) =>
+    case BoxNode(_, _, w, h, _, _, _, _) =>
       (math.max(0, w), math.max(0, h))
 
     case in: InputNode =>

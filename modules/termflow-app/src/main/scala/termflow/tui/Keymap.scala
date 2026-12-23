@@ -451,7 +451,7 @@ object KeymapHelp:
     val width        = math.max(Dialogs.titleWidth(title), contentWidth + 4)
     val height       = math.max(4, 3 + rows.size)
 
-    val box = Theme.box(XCoord(1), YCoord(1), width, height)
+    val box = Dialogs.dialogBox(title, width, height)
     val titleNode = TextNode(
       XCoord(3),
       YCoord(1),

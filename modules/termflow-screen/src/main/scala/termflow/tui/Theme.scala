@@ -251,9 +251,10 @@ object Theme:
     width: Int,
     height: Int,
     children: List[VNode] = Nil,
-    style: Style = Style(border = true)
+    style: Style = Style(border = true),
+    semantic: Option[Semantic] = None
   )(using t: Theme): VNode =
     val finalStyle =
       if style.fg == Color.Default then style.copy(fg = t.border)
       else style
-    VNode.BoxNode(x, y, width, height, children, finalStyle, t.chars)
+    VNode.BoxNode(x, y, width, height, children, finalStyle, t.chars, semantic)

@@ -78,10 +78,9 @@ versions. The example below shows a benchmark of a whole app.
 
 ### Drawing rows nobody sees
 
-The grid grows until every node in `RootNode.children` fits, and is cut to the
-terminal size only afterwards. So 10,000 `TextNode`s below each other make a
-grid of 10,000 rows. One text of 100,000 characters makes every row 100,000
-cells wide.
+The grid is never larger than the terminal, but the runtime still has to go
+through every node, and measure all of its text. So 10,000 `TextNode`s below
+each other cost time in each frame, even if only 50 of them are visible.
 
 Create nodes only for what is on the screen. `ListView`, `Table` and `LogView`
 do this for you. `Tree` does it only if you pass `height`. Without it, `Tree`

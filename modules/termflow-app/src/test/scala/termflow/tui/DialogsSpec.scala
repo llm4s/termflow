@@ -373,14 +373,19 @@ class DialogsSpec extends AnyFunSuite:
     assert(!s.contains("MB"))
   }
 
-  test("Dialogs.fileDialog truncates a very long path from the left") {
-    val deep = Paths.get("/a/very/very/very/very/very/very/very/very/long/path/to/somewhere")
-    val o    = Dialogs.fileDialog("Open", deep, entries = Seq.empty, selectedIndex = 0)
-    val s    = stringForm(o)
-    assert(s.contains("…"), s"expected ellipsis on truncated path, got: $s")
-    assert(s.contains("somewhere"), "tail of the path should remain visible")
+  test("Dialogs.fileDialog is wide enough for a long path") {
+    val path = "/a/very/very/very/very/very/very/very/very/long/path/to/somewhere"
+    val o    = Dialogs.fileDialog("Open", Paths.get(path), entries = Seq.empty, selectedIndex = 0)
+    assert(stringForm(o).contains(path))
   }
-
+  test("Dialogs.fileDialog and directoryDialog are wide enough for long names") {
+    val name = "customer-reports-for-the-december-2026-final-review"
+    val file = Dialogs.FileEntry.File(name, 1023L * 1024) // "1023 KB", the longest size text
+    val dir  = Dialogs.FileEntry.Directory(name)
+    val path = Paths.get("/x")
+    assert(stringForm(Dialogs.fileDialog("Open", path, Seq(file), selectedIndex = 0)).contains(s"$name "))
+    assert(stringForm(Dialogs.directoryDialog("Open", path, Seq(dir), selectedIndex = 0)).contains(s"$name/"))
+  }
   test("Dialogs.fileDialog scrolls so the selected entry stays visible") {
     val many = (1 to 30).map(i => Dialogs.FileEntry.File(s"file-$i.txt", i.toLong))
     val o = Dialogs.fileDialog(
@@ -532,7 +537,7 @@ class DialogsSpec extends AnyFunSuite:
       Dialogs.waiting(wide, "B", 0L)                                                     -> 65,
       Dialogs.waiting("T", wide, 0L)                                                     -> 68,
       Dialogs.fileDialog(wide, Paths.get("/"), Nil, 0)                                   -> 65,
-      Dialogs.fileDialog("T", Paths.get("/"), List(Dialogs.FileEntry.File(wide, 1L)), 0) -> 74
+      Dialogs.fileDialog("T", Paths.get("/"), List(Dialogs.FileEntry.File(wide, 1L)), 0) -> 78
     )
     dialogs.zipWithIndex.foreach { case ((o, width), i) =>
       assert(o.width == width, s"dialog $i")
@@ -552,16 +557,12 @@ class DialogsSpec extends AnyFunSuite:
     assert(in.prefixLength == 2)
   }
 
-  test("Dialogs.fileDialog truncates wide paths and names on glyph boundaries") {
-    // Path is 81 cells: the dialog is 89 wide, leaving 79 cells for "…" plus 39 glyphs.
+  test("Dialogs.fileDialog shows wide paths and names in full") {
     val name = "中" * 40
     val path = Dialogs.fileDialog("T", Paths.get("/" + name), Nil, 0)
-    assert(path.width == 89)
-    assert(stringForm(path).contains("Path: …" + "中" * 39 + "["))
-    // Name is 81 cells: "1023 KB" leaves 78, so 38 glyphs, "…", a spare cell and the gap before the size.
+    assert(stringForm(path).contains(s"Path: /$name["))
     val row = Dialogs.fileDialog("T", Paths.get("/"), List(Dialogs.FileEntry.File(name + "a", 1023L * 1024)), 0)
-    assert(row.width == 95)
-    assert(stringForm(row).contains("▸   " + "中" * 38 + "…  1023 KB"))
+    assert(stringForm(row).contains(s"▸   ${name}a  1023 KB"))
     assertInsideBox(path)
     assertInsideBox(row)
   }

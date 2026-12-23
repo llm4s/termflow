@@ -98,10 +98,16 @@ object BorderChars:
   val ascii:   BorderChars  // +-+|-+
 ```
 
-When `Capabilities.unicode` is `false`, the renderer auto-substitutes
-`ascii` regardless of which set the theme picked. This means you can
-ship `Theme.dark` (which uses `sharp`) and it still renders correctly
-on a vt100.
+The renderer draws the set the theme picked, also when
+`Capabilities.unicode` is `false`. To support a terminal without Unicode,
+switch to `ascii` yourself:
+
+```scala
+val base  = Theme.dark
+val theme =
+  if ctx.terminal.capabilities.unicode then base
+  else base.copy(chars = BorderChars.ascii)
+```
 
 To switch glyphs in code:
 

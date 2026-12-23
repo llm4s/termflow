@@ -123,17 +123,24 @@ final class LocalCmdBus[Msg](val terminal: TerminalBackend, val config: TermFlow
     onTaken()
     cmd
   override def registerSub(sub: Sub[Msg]): Sub[Msg] =
-    subscriptions.add(sub): Unit
+    // Drop what has ended. An input sub at the end of its input still has a source to close, so cancel it too.
+    subscriptions.forEach { old =>
+      if !old.isActive then
+        cancelQuietly(old)
+        subscriptions.remove(old): Unit
+    }
     // Start any deferred-start machinery (e.g. Sub.Every's scheduler).
     // Eagerly-started subs override `start` as a no-op, so this is safe
-    // for every existing implementation.
-    sub.start()
+    // for every existing implementation. Added only afterwards, so that a
+    // sub that is not active before `start` is never taken for an ended one.
+    try sub.start()
+    finally subscriptions.add(sub): Unit
     sub
   override def cancelAllSubscriptions(): Unit =
-    subscriptions.forEach { sub =>
-      try sub.cancel()
-      catch case _: Throwable => ()
-    }
+    subscriptions.forEach(cancelQuietly(_))
+  private def cancelQuietly(sub: Sub[Msg]): Unit =
+    try sub.cancel()
+    catch case _: Throwable => ()
 
 object TuiRuntime:
 

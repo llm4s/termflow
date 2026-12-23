@@ -38,6 +38,11 @@ class SelectSpec extends AnyFunSuite:
     assert(s.selectIndex(99).value.contains("Viewer"))
     assert(s.selectIndex(-5).value.contains("Admin"))
 
+  test("selectIndex scrolls the list so that the selected item is visible"):
+    val s = Select.State.of((1 to 20).toVector, visibleRows = 5).selectIndex(14)
+    assert(s.listState.scrollOffset == 10)
+    assert(s.selectIndex(2).listState.scrollOffset == 2)
+
   test("selectIndex on an empty state is a no-op"):
     val s = Select.State.empty[String]()
     assert(s.selectIndex(0) == s)

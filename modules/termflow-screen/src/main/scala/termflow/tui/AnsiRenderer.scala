@@ -315,8 +315,13 @@ object AnsiRenderer:
     val cursorIndex = math.max(0, math.min(cursorLimit, unclampedCursorColumn))
     VisibleInput(visibleText, cursorIndex, width)
 
-  /** Build a full terminal frame from a root node for diff-based rendering. */
-  def buildFrame(root: RootNode): RenderFrame =
+  /**
+   * Build a full terminal frame from a root node for diff-based rendering.
+   *
+   * The frame grows beyond the size of `root` to fit its children, but not beyond
+   * `maxWidth` and `maxHeight`: pass the terminal size, so that long text costs little.
+   */
+  def buildFrame(root: RootNode, maxWidth: Int = Int.MaxValue, maxHeight: Int = Int.MaxValue): RenderFrame =
     def nodeExtents(node: VNode): (Int, Int) = node match
       case TextNode(x, y, segments, _) =>
         val textWidth = segments.foldLeft(0)((acc, seg) => acc + WCWidth.stringWidth(seg.txt))
@@ -349,9 +354,9 @@ object AnsiRenderer:
           (inp.x.value + math.max(0, visible.width - 1), inp.y.value)
         case None => (1, 1)
 
-    val width                 = math.max(1, math.max(root.width, math.max(contentMaxX, inputMaxX)))
-    val height                = math.max(1, math.max(root.height, math.max(contentMaxY, inputMaxY)))
-    val cells                 = Array.fill(height, width)(blankCell)
+    val width  = math.max(1, math.min(maxWidth, math.max(root.width, math.max(contentMaxX, inputMaxX))))
+    val height = math.max(1, math.min(maxHeight, math.max(root.height, math.max(contentMaxY, inputMaxY))))
+    val cells  = Array.fill(height, width)(blankCell)
     var cursor: Option[Coord] = None
 
     // Overwriting one half of a wide glyph blanks the other, so a lead (width 2) is always followed by its
@@ -371,7 +376,8 @@ object AnsiRenderer:
       var col               = x
       var i                 = 0
       var lastGlyphCol: Int = -1
-      while i < str.length do
+      // One column further than the frame, for the combining marks of the glyph in the last column.
+      while i < str.length && col <= width + 1 do
         val cp = str.codePointAt(i)
         val w  = WCWidth.widthAt(str, i)
         if w == 2 && (col < 1 || col >= width) then
@@ -488,7 +494,9 @@ object AnsiRenderer:
       }
     }
 
-    RenderFrame(width, height, cells, cursor)
+    val visibleCursor =
+      cursor.map(c => Coord(XCoord(math.min(c.x.value, maxWidth)), YCoord(math.min(c.y.value, maxHeight))))
+    RenderFrame(width, height, cells, visibleCursor)
 
   /**
    * Whether a terminal can be trusted to draw the cell one column wide.

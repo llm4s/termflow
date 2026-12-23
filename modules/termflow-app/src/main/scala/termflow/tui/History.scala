@@ -11,6 +11,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import scala.util.Try
 import scala.util.Using
 
@@ -26,6 +27,8 @@ trait HistoryStore:
  * `load` returns the last `maxEntries` entries, and cuts a file with more than
  * ten times as many down to those (on POSIX file systems, when `maxEntries` is
  * positive). Apps that share a file should use the same limit.
+ *
+ * On POSIX file systems, `append` creates the file with permissions `rw-------`.
  */
 final case class FileHistoryStore(path: Path, maxEntries: Int = 200) extends HistoryStore:
 
@@ -92,6 +95,8 @@ final case class FileHistoryStore(path: Path, maxEntries: Int = 200) extends His
     if entry.trim.nonEmpty then
       try
         ensureDir()
+        // Entries can be private, so a new file is only for its owner. Fails if the file exists or has no such permissions.
+        Try(Files.createFile(path, FileHistoryStore.OwnerOnly)): Unit
         val start = if endsMidLine then System.lineSeparator() else ""
         val line  = start + entry.replaceAll("\\r\\n|\\r|\\n", " ") + System.lineSeparator()
         Files.write(
@@ -101,6 +106,9 @@ final case class FileHistoryStore(path: Path, maxEntries: Int = 200) extends His
           StandardOpenOption.APPEND
         ): Unit
       catch case _: Throwable => ()
+
+object FileHistoryStore:
+  private val OwnerOnly = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
 
 /** Prompt + history wrapper with ArrowUp/ArrowDown support. */
 object PromptHistory:

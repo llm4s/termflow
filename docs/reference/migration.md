@@ -89,6 +89,42 @@ It places an overlay [beside something](../guide/screen-layer.md#overlays). If
 you match on every `OverlayPosition`, add this case, or call
 `OverlayPosition.resolve` instead.
 
+### The terminal cursor is hidden when a frame has none
+
+A frame has a cursor when `RootNode.input`, or the `input` of an overlay, is
+set. Without one, the terminal's own cursor is now hidden. Before, it stayed
+visible where the last drawing ended. `TextField` and `MultiLineInput` draw a
+cursor of their own, so they look the same as before.
+
+### Exceptions in subscription callbacks are shown
+
+If the function you pass to `Sub.Every`, `Sub.InputKey` or
+`Sub.TerminalResize` throws, the error banner appears and the subscription
+goes on. Before, the timer or the keyboard stopped for good. A key function
+that throws no longer reaches `onError`, which is for read failures only.
+
+### Ended subscriptions are dropped
+
+`registerSub` now cancels and forgets subscriptions whose `isActive` is false.
+If you write your own `Sub`, return `true` from `isActive` for as long as it
+runs, and allow `cancel` to be called twice.
+
+### `FileHistoryStore` creates private files
+
+On POSIX file systems, a new history file has permissions `rw-------`. A file
+that already exists keeps its permissions, so you may want to change them.
+
+### `AnsiRenderer.buildFrame` takes a maximum size
+
+This is an addition: `maxWidth` and `maxHeight` have no limit by default. If
+you call it for a real terminal, pass the terminal size, so that a very long
+text does not make a very large frame.
+
+### Unused names removed
+
+The `EventSource` trait is gone; implement `Sub` instead. `AsciiControl` keeps
+only `ESC`, `O` and `[`; for the others, use the number.
+
 ## From 0.4.0 to 0.5.0
 
 ### `AnsiRenderer` patch methods removed

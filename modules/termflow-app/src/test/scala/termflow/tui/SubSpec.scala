@@ -110,6 +110,47 @@ class SubSpec extends AnyFunSuite:
     assert(!sub.isActive)
     assert(sink.messages.size == beforeCancel)
 
+  private def awaitUntil(done: => Boolean): Unit =
+    val deadline = System.currentTimeMillis() + 5000
+    while !done && System.currentTimeMillis() < deadline do Thread.sleep(5)
+
+  test("Sub.Every reports a failing msg and keeps ticking"):
+    val sink  = new TestSink[Int]
+    val calls = new AtomicInteger(0)
+    def next(): Int =
+      val n = calls.incrementAndGet()
+      if n == 2 || n == 3 then sys.error("boom") else n
+    val sub = Sub.Every(5, () => next(), sink)
+    try awaitUntil(sink.messages.size >= 4)
+    finally sub.cancel()
+    sink.messages.take(4) match
+      case List(Cmd.GCmd(1), Cmd.TermFlowErrorCmd(first), Cmd.TermFlowErrorCmd(second), Cmd.GCmd(4)) =>
+        assert(first.asInstanceOf[TermFlowError.Unexpected].cause.exists(_.getMessage == "boom"))
+        // The runtime logs the cause, so a timer that keeps failing must not send it every time.
+        assert(second == TermFlowError.Unexpected("boom", None))
+      case other => fail(s"unexpected messages: $other")
+
+  test("InputKeyFromSource reports a failing msg and keeps reading keys"):
+    val source = new ScriptedSource(
+      List('a', 'b', 'c').map(c => InputRead.Key(KeyDecoder.InputKey.CharKey(c)))
+    )
+    val sink = new TestSink[String]
+    val sub = Sub.InputKeyFromSource[String](
+      source,
+      {
+        case KeyDecoder.InputKey.CharKey('b') => sys.error("boom")
+        case key                              => key.toString
+      },
+      err => s"err:$err",
+      sink
+    )
+    try awaitUntil(sink.messages.size >= 3)
+    finally sub.cancel()
+    sink.messages match
+      case List(Cmd.GCmd("CharKey(a)"), Cmd.TermFlowErrorCmd(err), Cmd.GCmd("CharKey(c)")) =>
+        assert(err.asInstanceOf[TermFlowError.Unexpected].msg == "boom")
+      case other => fail(s"unexpected messages: $other")
+
   test("InputKeyFromSource cancel does not emit interruption error"):
     final class BlockingSource(started: CountDownLatch) extends TerminalKeySource:
       override def next(): InputRead =

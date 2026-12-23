@@ -487,8 +487,7 @@ object Dialogs:
    * a 50-cell floor. Height is `6 + visibleCount`.
    *
    * @param title         Title rendered on the top border.
-   * @param currentPath   Path shown on the second row. Truncated from
-   *                      the left with `…` if longer than the inner width.
+   * @param currentPath   Path shown on the second row.
    * @param entries       Listing rows to draw. The first entry is shown
    *                      at the top of the viewport; selection scrolls
    *                      the viewport per [[fileDialogLayout]].
@@ -524,11 +523,11 @@ object Dialogs:
 
     val pathStr    = currentPath.toString
     val titleLen   = titleWidth(title)
-    val pathLen    = WCWidth.stringWidth(pathStr) + 8 // "Path: " + name + padding
+    val pathLen    = WCWidth.stringWidth(pathStr) + 10 // "Path: " + path + padding
     val actionsLen = choiceWidth(choices) + 4
     val sizeColLen = if showSizes then 10 else 0
     val itemLen =
-      (0 +: entries.map(e => WCWidth.stringWidth(e.displayName))).max + 4 + sizeColLen
+      (0 +: entries.map(e => WCWidth.stringWidth(e.displayName))).max + 8 + sizeColLen // marker, glyph, padding
     val width  = math.max(50, math.max(titleLen, math.max(pathLen, math.max(actionsLen, itemLen))))
     val height = 6 + visible
 
@@ -548,21 +547,13 @@ object Dialogs:
       TextNode(XCoord(3), YCoord(1), List(Text(s" $title ", Style(fg = theme.primary, bold = true))))
 
     val innerWidth = width - 4
-    val pathLabel  = "Path: "
-    val pathBudget = math.max(1, innerWidth - pathLabel.length)
-    val pathDisplay =
-      if WCWidth.stringWidth(pathStr) <= pathBudget then pathStr
-      else
-        val cut = WCWidth.charIndexAtCell(pathStr, WCWidth.stringWidth(pathStr) - math.max(1, pathBudget - 1))
-        // Marks left behind by a cut base glyph would attach to the "…".
-        "…" + pathStr.substring(cut).dropWhile(WCWidth.charWidth(_) == 0)
     val pathNode =
       TextNode(
         XCoord(3),
         YCoord(2),
         List(
-          Text(pathLabel, Style(fg = theme.secondary)),
-          Text(pathDisplay, Style(fg = theme.foreground))
+          Text("Path: ", Style(fg = theme.secondary)),
+          Text(pathStr, Style(fg = theme.foreground))
         )
       )
 
@@ -660,16 +651,9 @@ object Dialogs:
     val sizeText = entry match
       case FileEntry.File(_, size) if showSizes => formatSize(size)
       case _                                    => ""
-    val nameMaxLen =
-      math.max(1, innerWidth - marker.length - glyph.length - (if sizeText.nonEmpty then sizeText.length + 2 else 0))
     val displayName = entry.displayName
-    val truncatedName =
-      if WCWidth.stringWidth(displayName) <= nameMaxLen then displayName
-      else WCWidth.clipToCells(displayName, math.max(1, nameMaxLen - 1)) + "…"
-    val padCount =
-      if sizeText.isEmpty then 0
-      else math.max(1, nameMaxLen - WCWidth.stringWidth(truncatedName) + 1)
-    val padding = if padCount > 0 then " " * padCount else ""
+    val usedWidth   = marker.length + glyph.length + WCWidth.stringWidth(displayName) + sizeText.length
+    val padding     = " " * math.max(1, innerWidth - usedWidth - 1)
     val sizeStyle =
       if selected then nameStyle
       else Style(fg = theme.secondary)
@@ -677,7 +661,7 @@ object Dialogs:
       val base = List(
         Text(marker, markerStyle),
         Text(glyph, markerStyle),
-        Text(truncatedName, nameStyle)
+        Text(displayName, nameStyle)
       )
       if sizeText.isEmpty then base
       else base ++ List(Text(padding, nameStyle), Text(sizeText, sizeStyle))

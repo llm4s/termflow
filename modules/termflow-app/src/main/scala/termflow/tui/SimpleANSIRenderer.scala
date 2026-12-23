@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Frames larger than the terminal are clipped to it, because the terminal
  * would wrap the excess onto rows the diff believes are unchanged.
  *
+ * The terminal's cursor is hidden while the frame has none.
+ *
  * Lives in `termflow-app` because it depends on the app-layer types
  * `TuiRenderer`, `TermFlowError`, and `RenderMetrics`. The pure
  * `AnsiRenderer.{buildFrame, diff}` primitives stay in
@@ -38,8 +40,12 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
     renderMetrics: RenderMetrics
   ): Unit =
     // Read before the size, so a resize during this render repaints again in the next one.
-    val repaint   = repaintRequested.getAndSet(false)
-    val baseFrame = SimpleANSIRenderer.clip(AnsiRenderer.buildFrame(textNode), terminal.width, terminal.height)
+    val repaint = repaintRequested.getAndSet(false)
+    val baseFrame = AnsiRenderer.buildFrame(
+      textNode,
+      SimpleANSIRenderer.limit(terminal.width),
+      SimpleANSIRenderer.limit(terminal.height)
+    )
     val currentFrame = err match
       case Some(e) => SimpleANSIRenderer.overlayErrorBanner(baseFrame, e)
       case None    => baseFrame
@@ -52,9 +58,14 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
       terminal.capabilities.colorDepth,
       terminal.capabilities.extendedStyles
     )
-    val ansi =
-      if previous.isEmpty then ANSI.clearScreen + ANSI.homeCursor + diffResult.ansi
-      else diffResult.ansi
+    val clear = if previous.isEmpty then ANSI.clearScreen + ANSI.homeCursor else ""
+    // Without a cursor in the frame, the terminal's own would stay visible where the drawing ended.
+    val showsCursor = currentFrame.cursor.isDefined
+    val cursorSwitch =
+      if lastFrame.exists(_.cursor.isDefined == showsCursor) then ""
+      else if showsCursor then ANSI.showCursor
+      else ANSI.hideCursor
+    val ansi = clear + cursorSwitch + diffResult.ansi
     if ansi.nonEmpty then
       terminal.write(ansi)
       terminal.flush()
@@ -65,21 +76,8 @@ final case class SimpleANSIRenderer() extends TuiRenderer:
 
 object SimpleANSIRenderer:
 
-  /** Cut `frame` down to the terminal size. An axis the terminal reports as 0 or less is unknown and left alone. */
-  private def clip(frame: AnsiRenderer.RenderFrame, columns: Int, rows: Int): AnsiRenderer.RenderFrame =
-    val width  = if columns > 0 then math.min(frame.width, columns) else frame.width
-    val height = if rows > 0 then math.min(frame.height, rows) else frame.height
-    if width == frame.width && height == frame.height then frame
-    else
-      val cells = frame.cells.take(height).map { row =>
-        val clipped = row.take(width)
-        val last    = clipped(width - 1)
-        if last.width == 2 then clipped(width - 1) = last.copy(ch = ' ', width = 1, glyph = " ")
-        clipped
-      }
-      val cursor =
-        frame.cursor.map(c => Coord(XCoord(math.min(c.x.value, width)), YCoord(math.min(c.y.value, height))))
-      AnsiRenderer.RenderFrame(width, height, cells, cursor)
+  /** An axis the terminal reports as 0 or less is unknown, so it sets no limit. */
+  private def limit(size: Int): Int = if size > 0 then size else Int.MaxValue
 
   /**
    * Format a [[TermFlowError]] as the short, single-line text shown in the

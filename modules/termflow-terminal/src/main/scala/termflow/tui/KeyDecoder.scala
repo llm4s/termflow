@@ -166,29 +166,6 @@ object KeyDecoder:
         Unknown(key.toString)
 
 object AsciiControl:
-  val ESC     = 27
-  val O       = 79
-  val `[`     = 91
-  val P       = 80
-  val Q       = 81
-  val R       = 82
-  val S       = 83
-  val A       = 65
-  val B       = 66
-  val C       = 67
-  val D       = 68
-  val F       = 70
-  val H       = 72
-  val Z       = 90
-  val `48`    = 48
-  val `49`    = 49
-  val `53`    = 53
-  val `55`    = 55
-  val `56`    = 56
-  val `50`    = 50
-  val `51`    = 51
-  val `52`    = 52
-  val `57`    = 57
-  val `~`     = 126
-  val `CTR+C` = 3
-  val `CTR+D` = 4
+  val ESC = 27
+  val O   = 79
+  val `[` = 91

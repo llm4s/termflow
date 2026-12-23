@@ -150,7 +150,8 @@ Use it to:
 - register subscriptions
 - publish commands directly (rare — usually you return a `Cmd` from
   `update`)
-- access `config` (logging, metrics, reduced motion, mouse)
+- access `config` (logging, [render metrics](../PERFORMANCE.md#measure-the-output-render-metrics),
+  reduced motion, mouse)
 
 ## TuiRuntime.run
 
@@ -320,5 +321,7 @@ consistent with the default.
   [Theming guide](theming.md).
 - **Testing.** Drive the runtime synchronously in tests:
   [Testing guide](testing.md).
+- **Performance.** Measure an app and find out why it is slow:
+  [Performance](../PERFORMANCE.md).
 
 The full per-type API is in the [Scaladoc](../reference/api.md).

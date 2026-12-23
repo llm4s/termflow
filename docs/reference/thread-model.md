@@ -80,7 +80,7 @@ Every off-main-thread component talks to the runtime by publishing to
 
 - **Don't block the runtime thread.** Anything synchronous inside
   `update` blocks the entire frame. Use `Cmd.FCmd` (or `Cmd.asyncResult`)
-  for I/O.
+  for I/O. See [Performance](../PERFORMANCE.md#slow-work-in-update-or-view).
 - **Don't close over mutable state inside `FCmd`.** The body runs
   off-main, possibly concurrently with another `FCmd` body, and the
   continuation also runs off-main before the resulting `Cmd` is

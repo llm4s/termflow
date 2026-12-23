@@ -658,6 +658,31 @@ class AnsiRendererSpec extends AnyFunSuite:
       assert(terminal.rowText(1) == word + "|" + " " * (9 - cells))
     }
 
+  test("a symbol in its emoji form takes two cells, and the text after it follows"):
+    List("\ud83d\udda5\ufe0f", "\u26a0\ufe0f", "1\ufe0f\u20e3").foreach { symbol =>
+      val root = RootNode(6, 1, List(text(1, "a" + symbol + "|")), None)
+      val row  = AnsiRenderer.buildFrame(root).cells(0)
+      assert(row.map(_.glyph).toList == List("a", symbol, "", "|", " ", " "))
+      assert(row.map(_.width).toList == List(1, 2, 0, 1, 1, 1))
+      val terminal = new TerminalEmulator(6, 1)
+      terminal.write(diffOut(root))
+      assert(terminal.screen(0).map(_.glyph) == Vector("a", symbol, "", "|", " ", " "))
+
+      val input: InputNode =
+        InputNode(XCoord(1), YCoord(1), symbol + "b", Style(), cursor = symbol.length, lineWidth = 6)
+      assert(AnsiRenderer.buildFrame(RootNode(6, 1, Nil, Some(input))).cursor.map(_.x.value).contains(3))
+    }
+
+  test("a symbol in its emoji form fits the last two columns, and is blank when cut by the edge"):
+    val symbol = "\u26a0\ufe0f"
+    def onGrid(before: String) =
+      RootNode(4, 1, Nil, None, overlays = List(overlay(1, 4, text(1, before + symbol))))
+    assert(cellText(onGrid("ab")) == "ab" + symbol + "_")
+    assert(cellText(onGrid("abc")) == "abc ")
+    val terminal = new TerminalEmulator(4, 1)
+    terminal.write(diffOut(onGrid("ab")))
+    assert(terminal.rowText(1) == "ab" + symbol && terminal.wraps == 0)
+
   test("the input cursor counts the cells of a word with combining marks"):
     marked.foreach { (word, cells) =>
       val input = InputNode(XCoord(1), YCoord(1), "> " + word, Style(), lineWidth = 12, prefixLength = 2)

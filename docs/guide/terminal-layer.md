@@ -209,8 +209,11 @@ The widths follow Unicode 18.0.0:
   width, such as `→` and box drawing. Set your terminal to show these as
   narrow, or borders will not line up.
 
-Some pictographs, such as `🖥️` and `❤️`, count as one cell, but some
-terminals draw them two cells wide. Avoid them in aligned rows.
+In a string, a symbol followed by U+FE0F takes two cells. That character
+asks for the emoji form, as in `❤️`, `🖥️` and `1️⃣`. Older terminals draw
+these one cell wide, so you may see a gap or shifted text there. Avoid them
+in aligned rows if that matters. `codePointWidth` sees one code point at a
+time, so it does not apply this rule. Use `stringWidth` for text.
 
 The ranges are in a generated file, `WidthTables.scala`. Do not edit it.
 To move to a newer Unicode version, change `VERSION` in

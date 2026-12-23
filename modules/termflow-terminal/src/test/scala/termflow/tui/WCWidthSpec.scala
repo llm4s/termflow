@@ -176,9 +176,38 @@ class WCWidthSpec extends AnyFunSuite:
         assert(last + 1 < next, next.toHexString)
       }
     }
+    val emoji = ranges(WidthTables.EmojiStyle)
+    assert(emoji == emoji.sorted && emoji.forall((first, last) => first <= last))
+    emoji.foreach((first, last) => (first to last).foreach(cp => assert(WCWidth.codePointWidth(cp) == 1)))
     val all = (ranges(WidthTables.Wide) ++ ranges(WidthTables.Zero) :+ (0x2500, 0x259f)).sorted
     assert(all.head._1 >= 0x300)
     all.zip(all.drop(1)).foreach { case ((_, last), (next, _)) => assert(last < next, next.toHexString) }
+  }
+
+  private val desktop = "\ud83d\udda5\ufe0f" // 🖥️: 3 chars, 2 cells
+  private val warning = "\u26a0\ufe0f"       // ⚠️: 2 chars, 2 cells
+
+  test("a symbol followed by U+FE0F is two cells in a string, and alone keeps its own width") {
+    List(desktop, warning, "\u2764\ufe0f", "1\ufe0f\u20e3", "#\ufe0f", "\u00a9\ufe0f").foreach { s =>
+      assert(WCWidth.stringWidth(s) == 2, s)
+      assert(WCWidth.stringWidth("a" + s + "b") == 4, s)
+      assert(WCWidth.stringWidth(s.takeWhile(_ != '\ufe0f')) == 1, s)
+    }
+    assert(WCWidth.stringWidth("✅\ufe0f") == 2)      // already wide
+    assert(WCWidth.stringWidth("a\ufe0f") == 1)      // no emoji form
+    assert(WCWidth.stringWidth("\u26a0\ufe0e") == 1) // U+FE0E asks for the text form
+    assert(WCWidth.stringWidth("\ufe0f") == 0)
+    assert(WCWidth.stringWidth("e\u0301\ufe0f") == 1) // not directly after the base
+  }
+
+  test("clipping and cell lookup keep a symbol and its U+FE0F together") {
+    List(desktop, warning).foreach { s =>
+      assert(WCWidth.clipToCells("a" + s + "b", 2) == "a", "one cell is not enough for the symbol")
+      assert(WCWidth.clipToCells("a" + s + "b", 3) == "a" + s)
+      assert(WCWidth.fitToCells("a" + s, 2) == "a ")
+      List(1, 2).foreach(n => assert(WCWidth.charIndexAtCell(s + "b", n) == s.length))
+      assert(WCWidth.charIndexAtCell(s + "b", 3) == s.length + 1)
+    }
   }
 
   test("stringWidth of text with marks counts the letters") {

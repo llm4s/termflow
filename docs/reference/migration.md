@@ -56,11 +56,13 @@ text measures differently:
   Arabic, Thai, Devanagari and many other scripts took one each. Direction
   marks and other invisible format characters, and the vowels and final
   consonants of decomposed Hangul, also take none now.
-- Pictographs that Unicode does not class as wide take one cell instead of
-  two, for example `🖥`, `🛠`, `🗑` and `🌡`. This is also the case with the
-  emoji variation selector after them, as it already was for `❤️`. Some
-  terminals draw that form two cells wide. For a symbol in an aligned row,
-  choose a wide one such as `💻` or `🔧`.
+- A symbol followed by U+FE0F, which asks for its emoji form, takes two
+  cells. `❤️`, `⚠️` and keycaps such as `1️⃣` took one before. Older terminals
+  draw these one cell wide. There you may see a gap after the symbol, or the
+  text after it shifted. For a symbol in an aligned row, a wide one such as
+  `✅` or `💻` is safer.
+- Without U+FE0F, pictographs that Unicode does not class as wide take one
+  cell instead of two, for example `🖥`, `🛠`, `🗑` and `🌡`.
 - The circled numbers `㉈` to `㉏` take one cell instead of two.
 - Tangut, Nushu, Khitan, Jurchen and historic kana take two cells instead of one.
 

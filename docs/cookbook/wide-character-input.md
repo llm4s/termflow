@@ -39,7 +39,8 @@ def cursorColumn(buffer: String, charIndex: Int): Int =
 
 cursorColumn("hello", 3)        // 3
 cursorColumn("こんにちは", 3)   // 6  (3 wide chars × 2)
-cursorColumn("👋🏽 hi", 3)      // 4  (👋🏽 = 2 cells, space = 1)
+cursorColumn("👋 hi", 3)        // 3  (👋 = 2 chars and 2 cells, space = 1)
+cursorColumn("❤️ hi", 3)        // 3  (❤️ = 2 chars and 2 cells, space = 1)
 ```
 
 `Prompt.cursorColumn(state)` does exactly this — see
@@ -101,7 +102,9 @@ The `RenderCell.width = 2` flag is what tells `AnsiRenderer` to
   glyphs).
 - **Combining sequences.** `Grapheme.previousBoundary` walks across
   full graphemes including ZWJ sequences (👨‍👩‍👧‍👦), skin-tone
-  modifiers (👋🏽), and regional indicators (🇯🇵🇺🇸).
+  modifiers (👋🏽), and regional indicators (🇯🇵🇺🇸). `WCWidth` adds up the
+  parts of ZWJ and skin-tone sequences, so 👋🏽 counts as four cells, though
+  many terminals draw it in two.
 
 For a working example, see the showcase's *Inputs* tab — type CJK
 and emoji into the `MultiLineInput` and watch the cursor track

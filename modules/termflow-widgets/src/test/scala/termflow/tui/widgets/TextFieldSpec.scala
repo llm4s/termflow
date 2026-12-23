@@ -335,6 +335,15 @@ class TextFieldSpec extends AnyFunSuite:
     assert(focusedRow("a" + emoji, 1, 4) == ("a", emoji, " "))
     assert(focusedRow("a" + emoji, 2, 4) == ("a", emoji, " "))
 
+  test("focused render draws the cursor on a whole symbol in its emoji form"):
+    val desktop = "\ud83d\udda5\ufe0f"
+    // At each index inside the symbol the cursor shows on all of it, two cells wide.
+    (1 to 3).foreach(cursor => assert(focusedRow("a" + desktop + "b", cursor, 5) == ("a", desktop, "b ")))
+    assert(focusedRow("abc" + desktop, 3, 4) == ("bc", desktop, ""))
+    assert(focusedRow(desktop + "abc", 6, 5) == ("abc", " ", " "))
+    val right = TextField.handleKey(TextField.State("a" + desktop + "b", 1), KeyDecoder.InputKey.ArrowRight)(_ => None)
+    assert(right._1.cursor == 4)
+
   test("focused render clamps a cursor outside the buffer"):
     assert(focusedRow("abcdef", 99, 4) == ("def", " ", ""))
     assert(focusedRow("abcdef", -5, 4) == ("", "a", "bcd"))
@@ -349,6 +358,7 @@ class TextFieldSpec extends AnyFunSuite:
         "e\u0301e\u0301e\u0301",
         "\u0301a",
         "\u200b",
+        "a\u26a0\ufe0fb1\ufe0f\u20e3",
         "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd",
         "\u0939\u093f\u0928\u094d\u0926\u0940",
         "\ud83d\ude00x\ud83d\ude00",

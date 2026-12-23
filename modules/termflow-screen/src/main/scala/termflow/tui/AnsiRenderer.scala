@@ -373,7 +373,7 @@ object AnsiRenderer:
       var lastGlyphCol: Int = -1
       while i < str.length do
         val cp = str.codePointAt(i)
-        val w  = WCWidth.codePointWidth(cp)
+        val w  = WCWidth.widthAt(str, i)
         if w == 2 && (col < 1 || col >= width) then
           // At most one half is inside the frame: draw it as a blank.
           putCell(col, y, RenderCell(' ', style, 1, " "))

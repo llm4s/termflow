@@ -346,7 +346,7 @@ object MultiLineInput:
     // (spilling past any surrounding box border). Horizontally scroll the
     // row so it is always exactly `width` cells and the cursor stays visible.
     val cursorCharWidth =
-      if cur < text.length then math.max(1, WCWidth.codePointWidth(text.codePointAt(cur))) else 1
+      if cur < text.length then math.max(1, WCWidth.widthAt(text, cur)) else 1
     val cursorCell = WCWidth.stringWidth(text.substring(0, cur))
     // Pin the cursor to the right edge once the text to its left overflows,
     // reserving enough columns for the (possibly wide) cursor glyph.
@@ -362,7 +362,7 @@ object MultiLineInput:
       else
         val cp = rest.codePointAt(0)
         val n  = WCWidth.skipZeroWidth(rest, java.lang.Character.charCount(cp))
-        val w  = WCWidth.codePointWidth(cp)
+        val w  = WCWidth.widthAt(rest, 0)
         // A control or zero-width character would hide the cursor, and a glyph
         // wider than the row would overflow it.
         val glyph = if w < 1 || w > width then " " else rest.substring(0, n)

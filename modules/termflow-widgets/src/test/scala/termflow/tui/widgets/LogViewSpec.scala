@@ -144,7 +144,8 @@ class LogViewSpec extends AnyFunSuite:
   private def rowTexts(nodes: List[VNode]): Vector[String] =
     nodes.map { case TextNode(_, _, runs, _) => runs.map(_.txt).mkString; case _ => fail() }.toVector
 
-  private val pieces = Vector("a", "bc ", "中", "🎉", "e\u0301", "\u0301", "\u200d", "\u0007", "\ud83c", "long word ")
+  private val pieces =
+    Vector("a", "bc ", "中", "🎉", "\u26a0\ufe0f", "e\u0301", "\u0301", "\u200d", "\u0007", "\ud83c", "long word ")
 
   private val buffers: Vector[Seq[String]] =
     val random               = new scala.util.Random(241)
@@ -245,6 +246,15 @@ class LogViewSpec extends AnyFunSuite:
 
   test("wrapLine keeps combining marks with their base") {
     assert(LogView.wrapLine("abe\u0301f", width = 3) == Vector("abe\u0301", "f"))
+  }
+
+  test("wrapLine and truncateLine count a symbol in its emoji form as two cells") {
+    val warning = "\u26a0\ufe0f"
+    assert(LogView.wrapLine("ab" + warning + "c", width = 3) == Vector("ab", warning + "c"))
+    assert(LogView.wrapLine(warning * 3, width = 4) == Vector(warning * 2, warning))
+    assert(LogView.wrapLine(warning, width = 1) == Vector(" "))
+    assert(LogView.truncateLine("a" + warning + "bc", width = 3) == "a…")
+    assert(LogView.truncateLine("a" + warning, width = 3) == "a" + warning)
   }
 
   test("wrapLine shows a space for a glyph wider than the row") {

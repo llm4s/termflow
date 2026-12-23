@@ -16,12 +16,13 @@ package termflow.tui
  * The ranges are in `WidthTables`, which `scripts/generate_width_tables.py`
  * generates from the Unicode version named there.
  *
- * Supplementary-plane code points beyond `0xFFFF` (most emoji, including ZWJ
- * sequences) are still handled at the [[stringWidth]] level — the
- * `String.codePoints` view yields full 32-bit code points — but they cannot
- * round-trip through a single Java `Char`. The cell grid stores them as
- * surrogate pairs in two adjacent cells; rendering quality on those is
- * terminal-dependent.
+ * [[stringWidth]] and the other functions on strings also count an emoji
+ * style sequence, such as `❤` followed by U+FE0F, as 2. Other sequences are
+ * the sum of their code points, so an emoji with a skin tone or joined by
+ * U+200D measures wider than many terminals draw it.
+ *
+ * A code point above `0xFFFF`, as most emoji are, does not fit in one `Char`:
+ * use [[codePointWidth]] or [[stringWidth]] for it, not [[charWidth]].
  *
  * Ambiguous-width characters (UAX #11 category A) always have width 1, as in
  * most terminals. They include the box-drawing characters, so a terminal set
@@ -53,17 +54,17 @@ object WCWidth:
     else codePointWidth(ch.toInt)
 
   /**
-   * Sum of [[codePointWidth]] across `s`, treating a tab as width 4, as it
-   * is drawn, and other control characters as width 0 (they would otherwise
-   * drag the total negative). Use this for layout calculations — cell
-   * counts, viewport sizing, scroll offsets.
+   * Sum of [[codePointWidth]] across `s`, treating an emoji style sequence as
+   * width 2, a tab as width 4, as it is drawn, and other control characters as
+   * width 0 (they would otherwise drag the total negative). Use this for layout
+   * calculations — cell counts, viewport sizing, scroll offsets.
    */
   def stringWidth(s: String): Int =
     var i     = 0
     var total = 0
     while i < s.length do
       val cp = s.codePointAt(i)
-      total += cells(cp)
+      total += cells(s, i)
       i += java.lang.Character.charCount(cp)
     total
 
@@ -82,9 +83,22 @@ object WCWidth:
   /** `s` with each tab as four spaces, as it is drawn. */
   private[tui] def expandTabs(s: String): String = s.replace("\t", " " * TabCells)
 
-  /** Cells `cp` takes when drawn. */
-  private def cells(cp: Int): Int =
-    if cp == '\t' then TabCells else math.max(0, codePointWidth(cp))
+  /**
+   * [[codePointWidth]] of the code point at index `i` of `s`, or 2 if U+FE0F after
+   * it asks for its emoji form. The U+FE0F itself has width 0.
+   */
+  private[tui] def widthAt(s: String, i: Int): Int =
+    val cp   = s.codePointAt(i)
+    val next = i + java.lang.Character.charCount(cp)
+    if next < s.length && s.charAt(next) == EmojiStyle && inRanges(WidthTables.EmojiStyle, cp) then 2
+    else codePointWidth(cp)
+
+  /** Variation selector 16, which asks for the emoji form of the character before it. */
+  private val EmojiStyle = '\ufe0f'
+
+  /** Cells the code point at index `i` of `s` takes when drawn. */
+  private def cells(s: String, i: Int): Int =
+    if s.charAt(i) == '\t' then TabCells else math.max(0, widthAt(s, i))
 
   /**
    * Longest prefix of `s` whose display width is at most `maxCells`, never
@@ -98,7 +112,7 @@ object WCWidth:
       var i = 0
       while i < s.length do
         val cp = s.codePointAt(i)
-        w += cells(cp)
+        w += cells(s, i)
         if w > maxCells then return s.substring(0, i)
         i += java.lang.Character.charCount(cp)
       s
@@ -113,17 +127,18 @@ object WCWidth:
 
   /**
    * Smallest UTF-16 index `i` such that `stringWidth(s.take(i))` is at least
-   * `targetCells`, always on a code-point boundary; `s.length` if `s` is
-   * narrower than that. Translates a scroll column back to a string index.
+   * `targetCells`, always on a code-point boundary and never between a
+   * character and its U+FE0F; `s.length` if `s` is narrower than that.
+   * Translates a scroll column back to a string index.
    */
   def charIndexAtCell(s: String, targetCells: Int): Int =
     var w = 0
     var i = 0
     while i < s.length && w < targetCells do
       val cp = s.codePointAt(i)
-      w += cells(cp)
+      w += cells(s, i)
       i += java.lang.Character.charCount(cp)
-    i
+    if i > 0 && i < s.length && s.charAt(i) == EmojiStyle then i + 1 else i
 
   /** First index at or after `from` that does not hold a zero-width code point. */
   private[tui] def skipZeroWidth(s: String, from: Int): Int =

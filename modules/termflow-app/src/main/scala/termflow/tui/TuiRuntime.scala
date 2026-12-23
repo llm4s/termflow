@@ -135,6 +135,8 @@ object TuiRuntime:
   private val TargetFps                    = 60
   private val FrameNanos                   = 1_000_000_000L / TargetFps
   private val MaxCoalescedCommandsPerFrame = 4096
+  // Longer than a frame: with a slow `view`, drawing after every update could make the app fall behind its timers.
+  private val MaxCoalescingNanos = 100_000_000L
 
   private[tui] def unexpectedMessage(e: Throwable): String =
     Option(e.getMessage).filter(_.trim.nonEmpty).getOrElse(e.getClass.getSimpleName)
@@ -285,7 +287,9 @@ object TuiRuntime:
             try
               val next: Tui[Model, Msg] = app.update(model, g, bus)
               model = next.model
-              bus.publish(next.cmd)
+              // Not left to a queued NoCmd, which would wait behind all the messages already in the queue.
+              shouldRender = true
+              if next.cmd != Cmd.NoCmd then bus.publish(next.cmd)
             catch case NonFatal(e) => showError(unexpected(e))
 
           case Cmd.FCmd(task, toCmd, onEnqueue) =>
@@ -313,14 +317,17 @@ object TuiRuntime:
             shouldRender = true
 
       while !shouldExit do
-        val cmd = bus.take()
+        val cmd            = bus.take()
+        val startedAtNanos = System.nanoTime()
         processCommand(cmd)
 
         if shouldRender && !shouldExit then
           // Drain already-queued work so multiple rapid updates collapse into one frame.
           var drained  = true
           var consumed = 0
-          while drained && !shouldExit && consumed < MaxCoalescedCommandsPerFrame do
+          while drained && !shouldExit && consumed < MaxCoalescedCommandsPerFrame &&
+            System.nanoTime() - startedAtNanos < MaxCoalescingNanos
+          do
             bus.poll(0L) match
               case Some(nextCmd) =>
                 processCommand(nextCmd)

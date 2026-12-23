@@ -24,7 +24,7 @@ Most widgets follow a three-piece pattern:
    selected index). You store this on your model.
 2. **`handleKey(state, key)(...)`** — pure function from a key to the
    next state, optionally producing a `Msg` (e.g. on Enter).
-3. **`view(state, …, focused: Boolean = true)`** — pure function from
+3. **`view(state, …, focused: Boolean)`** (`render` in `MultiLineInput`) — pure function from
    state to `VNode` or `List[VNode]`. The `focused` flag controls
    which highlight to use.
 
@@ -90,16 +90,17 @@ Multi-line editor. Cursor row uses reverse-video (TextField-style) so
 it embeds cleanly in any layout. Tab inserts a literal `\t`, drawn as
 four spaces.
 Grapheme-aware navigation across all four arrows, Backspace, Delete.
+`render` returns one node per visible row.
 
 ```scala
 val state = MultiLineInput.State(lines = Vector("hello", "world"))
 val (next, _) = MultiLineInput.handleKey[Msg](state, key)
-val node = MultiLineInput.view(next, width = 60, height = 12, focused = true)
+val nodes = MultiLineInput.render(next, width = 60, height = 12, focused = true)
 ```
 
 ### Button
 
-Inline `[ Label ]`. Focus = primary background bar. Stateless —
+Inline `[ Label ]`. Focus = primary colour and bold. Stateless —
 `Button(label, focused)` returns a `VNode` directly.
 
 ```scala
@@ -122,13 +123,13 @@ widgets.RadioGroup(
 `RadioGroup` returns `List[VNode]`, one per option. Use `Layout.Column`
 or absolute coordinates if you want different placement.
 
-Capability-aware glyphs: ☐/☒ and ◯/◉ on Unicode terminals,
-`[ ]/[x]` and `( )/(*)` on ASCII-only.
+Glyphs are ☐/☒ and ○/◉. For terminals without Unicode, pass
+`unicode = false` to get `[ ]/[x]` and `( )/(*)`.
 
 ### Select / Autocomplete
 
-`Select` is a closed-state dropdown — single click opens, click again
-or pick an item closes. `Autocomplete` is the open-state variant: a
+`Select` is a dropdown: Enter, Space or `↓` opens it, Enter or Space
+picks an item and closes it, and Esc closes it. `Autocomplete` is the open-state variant: a
 filterable list always visible underneath an input.
 
 ```scala
@@ -137,8 +138,8 @@ val r       = Autocomplete.handleKey(acState, key)
 val nodes   = Autocomplete.view(r.state, width = 16, maxVisible = 6, focused = true)
 ```
 
-Both clamp `selectedIdx` into the visible filtered range. The
-viewport scrolls so the cursor row stays visible.
+Both scroll so that the selected row stays visible. `Autocomplete` also
+keeps `selectedIdx` inside the filtered range.
 
 ### Prompt
 
@@ -150,25 +151,28 @@ it's the workhorse for REPL-style apps — see the
 
 ### ListView
 
-Scrollable, selectable list. `▸ ` cursor when focused, just colour
-when blurred.
+Scrollable, selectable list. `▸ ` cursor when focused, no
+selection mark when blurred.
 
 ```scala
-val state = ListView.State(items = Vector("apple", "banana", "cherry"))
-val (next, _) = ListView.handleKey[Msg](state, key)(_ => None)
-val node = ListView.view(next, width = 24, maxVisible = 8, focused = true)
+val state = ListView.State.of(Vector("apple", "banana", "cherry"), visibleRows = 8)
+val (next, _) = ListView.handleKey[String, Msg](state, key)(_ => None)
+val node = ListView.view(next, lineWidth = 24, focused = true)
 ```
 
 ### Table
 
-Selectable rows + columns with `Align.Left | Right | Center`.
+Selectable rows + columns with `Table.Align.Left | Right | Center`.
 
 ```scala
+case class Player(name: String, score: Int)
+
 val cols = Vector(
-  Table.Column("Name",  width = 20, align = Align.Left),
-  Table.Column("Score", width = 8,  align = Align.Right)
+  Table.Column[Player]("Name",  width = 20, render = _.name),
+  Table.Column[Player]("Score", width = 8, align = Table.Align.Right, render = _.score.toString)
 )
-val state = Table.State(columns = cols, rows = Vector(Vector("alice","42")))
+val state = Table.State.of(cols, rows = Vector(Player("alice", 42)), visibleRows = 8)
+val node  = Table.view(state, focused = true)
 ```
 
 ### Tree
@@ -248,14 +252,14 @@ val node = widgets.Tabs(
 
 ### SplitPane
 
-Horizontal/vertical pane divider. Resize via mouse drag (Stage 3 §6.2)
-or via keyboard (`[` / `]`).
+Horizontal or vertical split. `handleMouse` resizes it when the user drags
+the divider. For the keyboard, bind keys that change `splitRatio` yourself.
 
 ```scala
 val ds = SplitPane.DragState(splitRatio = 0.5, dragging = false)
 val ds2 = SplitPane.handleMouse(
   state = ds, event = mouseEvent,
-  direction = SplitPane.Vertical, width = 80, height = 24,
+  direction = SplitPane.Direction.Vertical, width = 80, height = 24,
   at = Coord(1.x, 1.y), gap = 1
 )
 ```
@@ -263,7 +267,7 @@ val ds2 = SplitPane.handleMouse(
 ### Separator
 
 ```scala
-widgets.Separator.horizontal(width = 60, at = Coord(1.x, 5.y), title = Some("Section"))
+widgets.Separator.horizontal(width = 60, at = Coord(1.x, 5.y), title = "Section")
 widgets.Separator.vertical(height = 12, at = Coord(40.x, 1.y))
 ```
 
@@ -274,8 +278,7 @@ Visual thumb track. Use alongside `ListView`, `Table`, or
 
 ```scala
 val sb = ScrollBar.State(offset = 0, visible = 12, total = 60)
-if sb.needed then
-  val node = ScrollBar(sb, at = Coord(80.x, 2.y), height = 12)
+val nodes = ScrollBar(sb, length = 12, at = Coord(80.x, 2.y))   // Nil when everything fits
 ```
 
 ## Feedback
@@ -283,16 +286,16 @@ if sb.needed then
 ### ProgressBar
 
 ```scala
-widgets.ProgressBar(at = Coord(2.x, 5.y), width = 40, fraction = 0.6)
+widgets.ProgressBar(value = 0.6, width = 40, at = Coord(2.x, 5.y))
 ```
 
-`█` filled, `░` empty on Unicode terminals; `#` / `-` on ASCII.
+`█` filled, `░` empty, then the percentage unless `showPercent = false`.
 
 ### Spinner
 
 ```scala
 val frames = Spinner.Braille  // or .Line, .Dots
-val frame  = Spinner.frame(frames, tickIndex)
+val node   = Spinner(frames, frame = tickIndex)
 ```
 
 Stateless — you advance `tickIndex` on each `Sub.Every` tick. See the
@@ -323,7 +326,7 @@ val state = widgets.MenuBar.State(
   )
 )
 val widgets.MenuBar.KeyResult(next, picked) = widgets.MenuBar.handleKey(state, key)
-val node = widgets.MenuBar(next, at = Coord(1.x, 1.y), focused = true)
+val nodes = widgets.MenuBar(next, at = Coord(1.x, 1.y), focused = true)
 ```
 
 `KeyResult.picked: Option[(menuIdx, itemIdx)]` is `Some(...)` only on

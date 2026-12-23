@@ -174,27 +174,6 @@ object Dialogs:
     )
 
   /**
-   * Centred list-select dialog. Renders a scrollable list of items with
-   * the selected row highlighted in the theme's primary palette plus an
-   * OK / Cancel action row.
-   *
-   * Apps drive arrow-key navigation by updating `selectedIndex` in their
-   * own model and re-rendering. The helper handles viewport scrolling so
-   * the selection always stays visible — selecting an item below the
-   * fold scrolls the list down.
-   *
-   * @param title         Title rendered on the top border.
-   * @param items         Items to render. Each is shown via its `toString`
-   *                      unless `render` is supplied.
-   * @param selectedIndex Index of the highlighted row.
-   * @param okFocused     Action-button focus.
-   * @param maxVisible    Number of list rows visible at once. Defaults to 8.
-   * @param render        Display function for an item.
-   * @param okLabel       Label for the confirm button.
-   * @param cancelLabel   Label for the cancel button.
-   * @param position      Anchor (default [[OverlayPosition.Centered]]).
-   */
-  /**
    * Layout descriptor for a `listSelect` dialog. Apps wiring mouse
    * hit-testing should use this to map a click row to an item index
    * without re-deriving (and drifting from) the helper's anchor math.
@@ -240,6 +219,27 @@ object Dialogs:
         math.max(0, math.min(maxTop, raw))
     (visible, anchor)
 
+  /**
+   * Centred list-select dialog. Renders a scrollable list of items with
+   * the selected row highlighted in the theme's primary palette plus an
+   * OK / Cancel action row.
+   *
+   * Apps drive arrow-key navigation by updating `selectedIndex` in their
+   * own model and re-rendering. The helper handles viewport scrolling so
+   * the selection always stays visible — selecting an item below the
+   * fold scrolls the list down.
+   *
+   * @param title         Title rendered on the top border.
+   * @param items         Items to render. Each is shown via its `toString`
+   *                      unless `render` is supplied.
+   * @param selectedIndex Index of the highlighted row.
+   * @param okFocused     Action-button focus.
+   * @param maxVisible    Number of list rows visible at once. Defaults to 8.
+   * @param render        Display function for an item.
+   * @param okLabel       Label for the confirm button.
+   * @param cancelLabel   Label for the cancel button.
+   * @param position      Anchor (default [[OverlayPosition.Centered]]).
+   */
   def listSelect[A](
     title: String,
     items: Seq[A],
@@ -324,8 +324,8 @@ object Dialogs:
    *
    * @param title    Title rendered on the top border.
    * @param actions  Action items. Exactly one should have
-   *                 `focused = true`; if none are focused, the first row
-   *                 still renders as the selection-target style.
+   *                 `focused = true`; if none are focused, no row is
+   *                 highlighted.
    * @param position Anchor (default [[OverlayPosition.Centered]]).
    */
   def actionList(

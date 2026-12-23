@@ -249,10 +249,11 @@ object MultiLineInput:
       (s, None)
 
   /**
-   * Render the editor at `(at, width, height)`. Returns a list of
-   * VNodes — one per visible row plus an [[InputNode]] for the cursor
-   * row. Apps typically embed this in a `BoxNode` border for a nicer
-   * visual; the widget doesn't draw the border itself.
+   * Render the editor at `(at, width, height)`. Returns one
+   * [[TextNode]] per visible row; the cursor is a reverse-video cell in
+   * its row, not an [[InputNode]]. Apps typically embed this in a
+   * `BoxNode` border for a nicer visual; the widget doesn't draw the
+   * border itself.
    *
    * The first row carries the [[Semantic]] of the whole editor.
    *
